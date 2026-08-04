@@ -1,0 +1,6 @@
+<Solution>
+  <Project Path="LECO.Analytics.API/LECO.Analytics.API.csproj" />
+  <Project Path="LECO.Analytics.Application/LECO.Analytics.Application.csproj" />
+  <Project Path="LECO.Analytics.Domain/LECO.Analytics.Domain.csproj" />
+  <Project Path="LECO.Analytics.Infrastructure/LECO.Analytics.Infrastructure.csproj" />
+</Solution>
