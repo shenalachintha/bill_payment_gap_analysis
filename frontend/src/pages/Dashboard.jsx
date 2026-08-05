@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import { useLocation } from 'react-router-dom';
 import {
   FileText,
   CreditCard,
@@ -58,6 +59,8 @@ const Section = ({ id, title, subtitle, children, action }) => (
 // ─── Main Dashboard ───────────────────────────────────────────────────────────
 
 const Dashboard = () => {
+  const location = useLocation();
+
   // Metrics
   const [metrics, setMetrics] = useState(null);
   const [metricsLoading, setMetricsLoading] = useState(true);
@@ -102,6 +105,15 @@ const Dashboard = () => {
 
   // Last refresh timestamp
   const [lastRefreshed, setLastRefreshed] = useState(null);
+
+  const activeDetailView = useMemo(() => {
+    const hash = location.hash?.replace('#', '').trim();
+    if (hash === 'category-cards' || hash === 'category-breakdown' || hash === 'category-count' || hash === 'category-revenue' || hash === 'category-share' || hash === 'transaction-analysis' || hash === 'kpi-overview') {
+      return hash;
+    }
+
+    return 'overview';
+  }, [location.hash]);
 
   // ── Fetch metrics ──────────────────────────────────────────────────────────
   const fetchMetrics = useCallback(async () => {
@@ -431,117 +443,172 @@ const Dashboard = () => {
         </div>
       </div>
 
-      {/* ── Main content ── */}
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-8">
+      {/* ── Main content (Modular Single Window Architecture) ── */}
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
 
-        {/* ── KPI Grid ── */}
-        <Section
-          id="kpi-overview"
-          title="Key Performance Indicators"
-          subtitle="Real-time aggregated metrics across all billing records"
-        >
-          {metricsError ? (
-            <ErrorState message={metricsError} onRetry={fetchMetrics} />
-          ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-4">
-              {kpiCards.map((card) => (
-                <KPICard
-                  key={card.id}
-                  title={card.title}
-                  value={card.value}
-                  subtitle={card.subtitle}
-                  icon={card.icon}
-                  colorScheme={card.colorScheme}
-                  loading={metricsLoading}
+        {/* ── Mode 1: KPI OVERVIEW WINDOW (Pure KPI Metrics view without bottom cards) ── */}
+        {(activeDetailView === 'overview' || activeDetailView === 'kpi-overview') && (
+          <Section
+            id="kpi-overview"
+            title="Key Performance Indicators Overview"
+            subtitle="Real-time aggregate performance metrics across all customer billing and payment records"
+          >
+            {metricsError ? (
+              <ErrorState message={metricsError} onRetry={fetchMetrics} />
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-4">
+                {kpiCards.map((card) => (
+                  <KPICard
+                    key={card.id}
+                    title={card.title}
+                    value={card.value}
+                    subtitle={card.subtitle}
+                    icon={card.icon}
+                    colorScheme={card.colorScheme}
+                    loading={metricsLoading}
+                  />
+                ))}
+              </div>
+            )}
+          </Section>
+        )}
+
+        {/* ── Mode 2: PAYMENT GAP CATEGORY SUMMARY CARDS (Cards Only Single Window) ── */}
+        {activeDetailView === 'category-cards' && (
+          <Section
+            id="category-cards"
+            title="Payment Gap Category Summary Cards"
+            subtitle="Overview of customer volume, revenue, and average payment gap across the 5 gap categories"
+            action={
+              <span className="text-xs text-slate-400 hidden sm:block">
+                {weeklySummary.length > 0 && `${weeklySummary.length} categories active`}
+              </span>
+            }
+          >
+            <WeeklySummary
+              data={weeklySummary}
+              loading={summaryLoading}
+              error={summaryError}
+              selectedCategory={selectedCategory}
+              onCategorySelect={handleCategorySelect}
+              onRetry={fetchWeeklySummary}
+              mode="cards"
+            />
+          </Section>
+        )}
+
+        {/* ── Mode 3: SUBCATEGORY BREAKDOWN CHARTS (Charts Only Single Window) ── */}
+        {(activeDetailView === 'category-breakdown' || activeDetailView === 'category-count' || activeDetailView === 'category-revenue' || activeDetailView === 'category-share') && (
+          <Section
+            id="category-breakdown"
+            title="Subcategory Breakdown Visual Analytics"
+            subtitle="Select a chart from the subcategory tabs below or sidebar to display 1 chart at a time"
+            action={
+              <span className="text-xs text-slate-400 hidden sm:block">
+                {weeklySummary.length > 0 && `${weeklySummary.length} categories active`}
+              </span>
+            }
+          >
+            <WeeklySummary
+              data={weeklySummary}
+              loading={summaryLoading}
+              error={summaryError}
+              selectedCategory={selectedCategory}
+              onCategorySelect={handleCategorySelect}
+              onRetry={fetchWeeklySummary}
+              mode="charts"
+              activeChart={
+                activeDetailView === 'category-revenue'
+                  ? 'revenue'
+                  : activeDetailView === 'category-share'
+                    ? 'share'
+                    : 'count'
+              }
+            />
+          </Section>
+        )}
+
+        {/* ── Mode 3: CUSTOMER & TRANSACTION SEARCH WINDOW ── */}
+        {activeDetailView === 'transaction-analysis' && (
+          <Section
+            id="transaction-analysis"
+            title="Customer & Transaction Search Portal"
+            subtitle="Enter a customer account number or select a category filter to inspect transaction details"
+          >
+            <div className="space-y-4 rounded-3xl border border-slate-200 bg-slate-50 p-4 sm:p-6 shadow-sm">
+              <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_auto] xl:items-center">
+                <SearchBar
+                  value={searchQuery}
+                  onChange={handleSearchChange}
+                  onDebouncedChange={handleSearchDebounced}
+                  loading={customerProfileLoading}
+                  placeholder="Type account number (e.g. ACC-100101)..."
                 />
-              ))}
-            </div>
-          )}
-        </Section>
-
-        {/* ── Weekly Summary ── */}
-        <Section
-          id="weekly-summary"
-          title="Payment Gap Category Breakdown"
-          subtitle="Interactive charts and category summaries across the 5 payment gap classifications"
-          action={<span className="text-xs text-slate-400 hidden sm:block">{weeklySummary.length > 0 && `${weeklySummary.length} categories`}</span>}
-        >
-          {weeklySummarySection}
-        </Section>
-
-        {/* ── Info Banner ── */}
-        <div className="bg-blue-50 border border-blue-100 rounded-xl px-5 py-4 flex items-start space-x-3">
-          <div className="w-5 h-5 text-blue-500 flex-shrink-0 mt-0.5">
-            <Activity size={18} />
-          </div>
-          <div>
-            <p className="text-sm font-medium text-blue-800">Dashboard is live</p>
-            <p className="text-xs text-blue-600 mt-0.5">
-              Analytics charts, transaction filtering, and export features are being implemented in the next phase.
-            </p>
-          </div>
-        </div>
-
-        {/* ── Transaction Analysis ── */}
-        <Section
-          id="transaction-analysis"
-          title="Customer Management & Transaction Analysis"
-          subtitle="Search accounts, filter by category, sort transaction records, and inspect customer-level payment history"
-        >
-          <div className="space-y-4 rounded-3xl border border-slate-200 bg-slate-50 p-4 sm:p-5">
-            <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_auto] xl:items-center">
-              <SearchBar
-                value={searchQuery}
-                onChange={handleSearchChange}
-                onDebouncedChange={handleSearchDebounced}
-                loading={customerProfileLoading}
-                placeholder="Search customer account number"
-              />
-              <div className="text-sm text-slate-500 xl:text-right">
-                {normalizedQuery ? (
-                  <span>
-                    Showing {filteredTransactions.length} record{filteredTransactions.length === 1 ? '' : 's'} for account search
-                  </span>
-                ) : (
-                  <span>Search is scoped to the current transaction dataset</span>
-                )}
+                <div className="text-xs text-slate-500 xl:text-right font-medium">
+                  {normalizedQuery ? (
+                    <span className="text-blue-700 bg-blue-50 px-3 py-1.5 rounded-full border border-blue-200">
+                      Found {filteredTransactions.length} record{filteredTransactions.length === 1 ? '' : 's'} matching "{normalizedQuery}"
+                    </span>
+                  ) : transactionCategory ? (
+                    <span className="text-emerald-700 bg-emerald-50 px-3 py-1.5 rounded-full border border-emerald-200">
+                      Showing category filter: {transactionCategory} ({sortedTransactions.length} records)
+                    </span>
+                  ) : (
+                    <span>Use search input or category filters below</span>
+                  )}
+                </div>
               </div>
-            </div>
 
-            <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-              <TransactionFilters value={transactionCategory} onChange={setTransactionCategory} />
-              <div className="flex items-center gap-3 text-sm text-slate-500">
-                <span>{sortedTransactions.length} records</span>
-                <button
-                  type="button"
-                  onClick={refreshTransactions}
-                  className="rounded-xl border border-slate-200 bg-white px-3 py-2 font-medium text-slate-600 transition hover:border-slate-300 hover:text-slate-900"
-                >
-                  Refresh
-                </button>
+              <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between pt-2 border-t border-slate-200/80">
+                <TransactionFilters value={transactionCategory} onChange={setTransactionCategory} />
+                <div className="flex items-center gap-3 text-sm text-slate-500">
+                  <span className="text-xs font-semibold text-slate-600">{sortedTransactions.length} records available</span>
+                  <button
+                    type="button"
+                    onClick={refreshTransactions}
+                    className="rounded-xl border border-slate-200 bg-white px-3.5 py-1.5 text-xs font-bold text-slate-700 transition hover:border-blue-300 hover:text-blue-700 hover:bg-blue-50"
+                  >
+                    Refresh
+                  </button>
+                </div>
               </div>
+
+              {/* SEARCH-FIRST GUARD: Only display table when search or category filter is active */}
+              {(!normalizedQuery && !transactionCategory) ? (
+                <div className="my-6 rounded-2xl border border-dashed border-blue-200 bg-blue-50/50 p-8 text-center">
+                  <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-blue-600 text-white shadow-lg shadow-blue-500/30 mb-3">
+                    <Activity size={22} />
+                  </div>
+                  <h4 className="text-base font-bold text-slate-900">Search Customer Account</h4>
+                  <p className="mt-1 max-w-md mx-auto text-xs text-slate-500 leading-relaxed">
+                    Type a customer account number in the search box above (e.g. <span className="font-mono text-blue-700 font-bold">ACC-100101</span>) or click any category pill to load transaction details.
+                  </p>
+                </div>
+              ) : (
+                <>
+                  <TransactionTable
+                    transactions={paginatedTransactions}
+                    loading={transactionsLoading}
+                    error={transactionsError}
+                    onRetry={refreshTransactions}
+                    onCustomerSelect={openCustomerProfile}
+                    sortConfig={sortConfig}
+                    onSort={handleSort}
+                  />
+
+                  <Pagination
+                    currentPage={currentPage}
+                    totalPages={totalTransactionPages}
+                    pageSize={pageSize}
+                    totalItems={sortedTransactions.length}
+                    onPageChange={setCurrentPage}
+                    onPageSizeChange={setPageSize}
+                  />
+                </>
+              )}
             </div>
-
-            <TransactionTable
-              transactions={paginatedTransactions}
-              loading={transactionsLoading}
-              error={transactionsError}
-              onRetry={refreshTransactions}
-              onCustomerSelect={openCustomerProfile}
-              sortConfig={sortConfig}
-              onSort={handleSort}
-            />
-
-            <Pagination
-              currentPage={currentPage}
-              totalPages={totalTransactionPages}
-              pageSize={pageSize}
-              totalItems={sortedTransactions.length}
-              onPageChange={setCurrentPage}
-              onPageSizeChange={setPageSize}
-            />
-          </div>
-        </Section>
+          </Section>
+        )}
 
         <CustomerSearchModal
           open={customerModalOpen}

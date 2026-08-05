@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
-import { BarChart3, FileText, LayoutDashboard, LogOut, Menu, PanelLeftClose, PanelLeftOpen, Shield, Sparkles, Users } from 'lucide-react';
+import { BarChart3, DollarSign, FileText, LayoutDashboard, LogOut, Menu, PanelLeftClose, PanelLeftOpen, PieChart, Shield, Sparkles, TrendingUp, Users } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 
 const navigationItems = [
@@ -8,16 +8,49 @@ const navigationItems = [
   { to: '/reports', label: 'Reports', icon: FileText },
 ];
 
-const dashboardQuickLinks = [
-  { href: '#kpi-overview', label: 'KPI Overview' },
-  { href: '#weekly-summary', label: 'Category Breakdown' },
-  { href: '#transaction-analysis', label: 'Transactions' },
+const dashboardOverviewLinks = [
+  { href: '/dashboard#kpi-overview', hash: 'kpi-overview', label: 'KPI Overview', badge: '5 Metrics', icon: LayoutDashboard },
+  { href: '/dashboard#category-cards', hash: 'category-cards', label: 'Category Summary Cards', badge: '5 Categories', icon: Users },
+  { href: '/dashboard#transaction-analysis', hash: 'transaction-analysis', label: 'Transaction Search', badge: 'Lookup', icon: Users },
+];
+
+const categorySubcategories = [
+  {
+    href: '/dashboard#category-count',
+    hash: 'category-count',
+    label: 'Customer Count',
+    sublabel: 'Volume by Gap',
+    badge: 'Chart 1',
+    icon: BarChart3,
+    activeGradient: 'from-emerald-500/20 to-teal-500/10 border-emerald-500/40 text-emerald-300',
+    badgeBg: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30',
+  },
+  {
+    href: '/dashboard#category-revenue',
+    hash: 'category-revenue',
+    label: 'Revenue Analysis',
+    sublabel: 'Collected Income',
+    badge: 'Chart 2',
+    icon: DollarSign,
+    activeGradient: 'from-blue-500/20 to-indigo-500/10 border-blue-500/40 text-blue-300',
+    badgeBg: 'bg-blue-500/20 text-blue-300 border-blue-500/30',
+  },
+  {
+    href: '/dashboard#category-share',
+    hash: 'category-share',
+    label: 'Market Share Mix',
+    sublabel: '% Category Mix',
+    badge: 'Chart 3',
+    icon: PieChart,
+    activeGradient: 'from-purple-500/20 to-pink-500/10 border-purple-500/40 text-purple-300',
+    badgeBg: 'bg-purple-500/20 text-purple-300 border-purple-500/30',
+  },
 ];
 
 const pageMeta = {
   '/dashboard': {
     title: 'Operations Dashboard',
-    subtitle: 'Live KPI cards, weekly analytics, customer search, and transaction analysis.',
+    subtitle: 'Live KPI metrics, weekly category breakdown analytics, customer search, and transaction intelligence.',
   },
   '/reports': {
     title: 'Reports & Exports',
@@ -45,7 +78,8 @@ const PortalShell = () => {
     };
   }, [location.pathname]);
 
-  const showDashboardQuickLinks = location.pathname.startsWith('/dashboard');
+  const showDashboardSubcategories = location.pathname.startsWith('/dashboard');
+  const activeDashboardHash = location.hash?.replace('#', '') || 'category-count';
 
   const handleLogout = () => {
     logout();
@@ -53,18 +87,89 @@ const PortalShell = () => {
   };
 
   const shellNavigation = (
-    <nav className="space-y-1">
-      {navigationItems.map(({ to, label, icon: Icon }) => (
-        <NavLink
-          key={to}
-          to={to}
-          onClick={() => setSidebarOpen(false)}
-          className={({ isActive }) => `group flex items-center gap-3 rounded-2xl px-3 py-3 text-sm font-medium transition ${isActive ? 'bg-white/10 text-white shadow-lg shadow-slate-950/20' : 'text-slate-300 hover:bg-white/5 hover:text-white'} ${sidebarCollapsed ? 'justify-center' : ''}`}
-        >
-          <Icon size={18} className="shrink-0 opacity-90" />
-          <span className={`${sidebarCollapsed ? 'hidden' : 'inline'} lg:inline`}>{label}</span>
-        </NavLink>
-      ))}
+    <nav className="space-y-2">
+      {navigationItems.map(({ to, label, icon: Icon }) => {
+        const isDashboard = to === '/dashboard';
+
+        return (
+          <div key={to} className="space-y-2">
+            <NavLink
+              to={to}
+              onClick={() => setSidebarOpen(false)}
+              className={({ isActive }) => `group flex items-center gap-3 rounded-2xl px-3.5 py-3 text-sm font-semibold transition-all duration-200 ${isActive ? 'bg-gradient-to-r from-blue-600 to-cyan-500 text-white shadow-lg shadow-blue-500/25 ring-1 ring-white/20' : 'text-slate-300 hover:bg-white/10 hover:text-white'} ${sidebarCollapsed ? 'justify-center' : ''}`}
+            >
+              <Icon size={19} className="shrink-0 opacity-95" />
+              <span className={`${sidebarCollapsed ? 'hidden' : 'inline'} lg:inline`}>{label}</span>
+            </NavLink>
+
+            {isDashboard && showDashboardSubcategories && !sidebarCollapsed && (
+              <div className="ml-3 space-y-4 border-l-2 border-slate-800/80 pl-3.5 pt-1">
+                {/* General Overview Section */}
+                <div className="space-y-1">
+                  <p className="px-2 text-[10px] font-bold uppercase tracking-[0.2em] text-slate-400/80">Navigation Jump</p>
+                  {dashboardOverviewLinks.map((item) => {
+                    const isActive = activeDashboardHash === item.href.replace('/dashboard#', '');
+                    const ItemIcon = item.icon;
+
+                    return (
+                      <a
+                        key={item.href}
+                        href={item.href}
+                        onClick={() => setSidebarOpen(false)}
+                        className={`flex items-center justify-between rounded-xl px-2.5 py-2 text-xs font-medium transition-all ${isActive ? 'bg-white/10 text-cyan-300 font-semibold ring-1 ring-cyan-400/30' : 'text-slate-400 hover:bg-white/5 hover:text-slate-200'}`}
+                      >
+                        <span className="flex items-center gap-2">
+                          <ItemIcon size={14} className={isActive ? 'text-cyan-400' : 'text-slate-400'} />
+                          <span>{item.label}</span>
+                        </span>
+                        <span className={`rounded-full px-2 py-0.5 text-[9px] font-bold uppercase tracking-wider ${isActive ? 'bg-cyan-400/20 text-cyan-200' : 'bg-white/5 text-slate-400'}`}>
+                          {item.badge}
+                        </span>
+                      </a>
+                    );
+                  })}
+                </div>
+
+                {/* Subcategories under Category Breakdown */}
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between px-2">
+                    <p className="text-[10px] font-bold uppercase tracking-[0.22em] text-cyan-400">Category Breakdown</p>
+                    <span className="flex h-2 w-2 rounded-full bg-cyan-400 animate-pulse" />
+                  </div>
+
+                  {categorySubcategories.map((sub) => {
+                    const isActive = activeDashboardHash === sub.hash;
+                    const SubIcon = sub.icon;
+
+                    return (
+                      <a
+                        key={sub.href}
+                        href={sub.href}
+                        onClick={() => setSidebarOpen(false)}
+                        className={`group relative flex items-center justify-between rounded-xl px-2.5 py-2.5 text-xs transition-all duration-200 border ${isActive ? `bg-gradient-to-r ${sub.activeGradient} shadow-md` : 'border-transparent text-slate-300 hover:bg-white/5 hover:border-slate-800'}`}
+                      >
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <div className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg ${isActive ? 'bg-white/20 text-white' : 'bg-slate-800/80 text-slate-400 group-hover:text-slate-200'}`}>
+                            <SubIcon size={14} />
+                          </div>
+                          <div className="truncate">
+                            <p className={`font-semibold truncate ${isActive ? 'text-white' : 'text-slate-200 group-hover:text-white'}`}>{sub.label}</p>
+                            <p className="text-[10px] text-slate-400 truncate">{sub.sublabel}</p>
+                          </div>
+                        </div>
+
+                        <span className={`shrink-0 rounded-full px-2 py-0.5 text-[9px] font-bold border ${isActive ? sub.badgeBg : 'bg-slate-800 text-slate-400 border-slate-700'}`}>
+                          {sub.badge}
+                        </span>
+                      </a>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+          </div>
+        );
+      })}
     </nav>
   );
 
@@ -125,28 +230,6 @@ const PortalShell = () => {
           </div>
 
           {shellNavigation}
-
-          {showDashboardQuickLinks && (
-            <div className="mt-5 rounded-3xl border border-white/10 bg-white/5 p-4 text-sm text-slate-300">
-              <div className="mb-3 flex items-center gap-2 text-white">
-                <Sparkles size={16} className="text-cyan-300" />
-                <span className="font-semibold">Dashboard sections</span>
-              </div>
-              <div className="space-y-2">
-                {dashboardQuickLinks.map((item) => (
-                  <a
-                    key={item.href}
-                    href={item.href}
-                    onClick={() => setSidebarOpen(false)}
-                    className="flex items-center justify-between rounded-2xl bg-white/5 px-3 py-2.5 text-sm text-slate-300 transition hover:bg-white/10 hover:text-white"
-                  >
-                    <span>{item.label}</span>
-                    <span className="text-xs text-slate-500">Jump</span>
-                  </a>
-                ))}
-              </div>
-            </div>
-          )}
 
           <div className={`mt-6 rounded-3xl border border-white/10 bg-white/5 p-4 text-sm text-slate-300 ${sidebarCollapsed ? 'lg:px-3' : ''}`}>
             <div className="flex items-center gap-3 text-white">
