@@ -5,6 +5,7 @@ import Navbar from './components/Navbar';
 import Footer from './components/Footer';
 import LoginPage from './pages/LoginPage';
 import Dashboard from './pages/Dashboard';
+import Reports from './pages/Reports';
 import NotFound from './pages/NotFound';
 import ProtectedRoute from './routes/ProtectedRoute';
 
@@ -22,6 +23,7 @@ function App() {
               <Route element={<ProtectedRoute />}>
                 <Route path="/" element={<Navigate to="/dashboard" replace />} />
                 <Route path="/dashboard" element={<Dashboard />} />
+                <Route path="/reports" element={<Reports />} />
               </Route>
 
               <Route path="*" element={<NotFound />} />

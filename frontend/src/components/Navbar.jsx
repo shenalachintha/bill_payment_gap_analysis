@@ -1,6 +1,7 @@
 import React from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useNavigate } from 'react-router-dom';
+import { NavLink } from 'react-router-dom';
 
 const Navbar = () => {
   const { user, isAuthenticated, logout } = useAuth();
@@ -23,6 +24,20 @@ const Navbar = () => {
         
         {isAuthenticated && user && (
           <div className="flex items-center space-x-4">
+            <nav className="hidden md:flex items-center space-x-2">
+              <NavLink
+                to="/dashboard"
+                className={({ isActive }) => `rounded-lg px-3 py-1.5 text-sm font-medium transition ${isActive ? 'bg-blue-600 text-white' : 'text-slate-300 hover:bg-slate-800 hover:text-white'}`}
+              >
+                Dashboard
+              </NavLink>
+              <NavLink
+                to="/reports"
+                className={({ isActive }) => `rounded-lg px-3 py-1.5 text-sm font-medium transition ${isActive ? 'bg-blue-600 text-white' : 'text-slate-300 hover:bg-slate-800 hover:text-white'}`}
+              >
+                Reports
+              </NavLink>
+            </nav>
             <div className="text-right">
               <p className="text-sm font-medium text-slate-200">{user.username}</p>
               <span className="inline-block text-xs bg-blue-900/60 text-blue-300 px-2 py-0.5 rounded font-mono uppercase">

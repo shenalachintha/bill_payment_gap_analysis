@@ -5,14 +5,14 @@ namespace LECO.Analytics.Application.DTOs
     public class TransactionDto
     {
         public string BillId { get; set; } = string.Empty;
-        public string ReceiptNo { get; set; } = string.Empty;
         public string AccountNo { get; set; } = string.Empty;
-        public DateTime BillEnteredDate { get; set; }
-        public DateTime PaymentTransactionDateTime { get; set; }
-        public decimal BillAmount { get; set; }
-        public decimal PaidAmount { get; set; }
+        public DateTime BillDate { get; set; }
+        public DateTime PaymentDate { get; set; }
         public int GapDays { get; set; }
-        public string BucketCategory { get; set; } = string.Empty;
+        public string Category { get; set; } = string.Empty;
+        public decimal BillAmount { get; set; }
+        public decimal PaymentAmount { get; set; }
+        public string BillStatus { get; set; } = string.Empty;
         public string PaymentStatus { get; set; } = string.Empty;
     }
 }

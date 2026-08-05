@@ -1,10 +1,11 @@
+using LECO.Analytics.Application.Interfaces;
 using LECO.Analytics.Domain.Entities;
 using Microsoft.EntityFrameworkCore;
 using System.Reflection;
 
 namespace LECO.Analytics.Infrastructure.Data
 {
-    public class LecoDbContext : DbContext
+    public class LecoDbContext : DbContext, ILecoDbContext
     {
         public LecoDbContext(DbContextOptions<LecoDbContext> options) : base(options)
         {

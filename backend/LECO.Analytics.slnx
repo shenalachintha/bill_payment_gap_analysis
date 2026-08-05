@@ -3,4 +3,5 @@
   <Project Path="LECO.Analytics.Application/LECO.Analytics.Application.csproj" />
   <Project Path="LECO.Analytics.Domain/LECO.Analytics.Domain.csproj" />
   <Project Path="LECO.Analytics.Infrastructure/LECO.Analytics.Infrastructure.csproj" />
+  <Project Path="LECO.Analytics.Tests/LECO.Analytics.Tests.csproj" />
 </Solution>

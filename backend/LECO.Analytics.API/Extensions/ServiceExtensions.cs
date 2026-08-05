@@ -1,4 +1,6 @@
 using System;
+using System.IO;
+using System.Reflection;
 using System.Text;
 using LECO.Analytics.Application.Interfaces;
 using LECO.Analytics.Application.MappingProfiles;
@@ -23,6 +25,8 @@ namespace LECO.Analytics.API.Extensions
             services.AddDbContext<LecoDbContext>(options =>
                 options.UseSqlServer(connectionString));
 
+            services.AddScoped<ILecoDbContext>(provider => provider.GetRequiredService<LecoDbContext>());
+
             // AutoMapper
             services.AddAutoMapper(typeof(MappingProfile));
 
@@ -30,8 +34,10 @@ namespace LECO.Analytics.API.Extensions
             services.AddScoped<IUserRepository, UserRepository>();
 
             // Application Services DI
+            services.AddScoped<IPaymentGapCategoryService, PaymentGapCategoryService>();
             services.AddScoped<IDashboardService, DashboardService>();
             services.AddScoped<ICustomerService, CustomerService>();
+            services.AddScoped<IReportService, ReportService>();
             services.AddScoped<IAuthService, AuthService>();
 
             // JWT Authentication Setup
@@ -63,15 +69,22 @@ namespace LECO.Analytics.API.Extensions
 
             services.AddAuthorization();
 
-            // Swagger with JWT Bearer Security
+            // Swagger with JWT Bearer Security & XML Comments
             services.AddSwaggerGen(c =>
             {
                 c.SwaggerDoc("v1", new OpenApiInfo
                 {
                     Title = "LECO Customer Bill Payment Gap Analytics API",
                     Version = "v1",
-                    Description = "Enterprise Web API for LECO Bill Payment Gap Analysis and Customer Payment Behavior"
+                    Description = "Enterprise Web API for LECO Bill Payment Gap Analysis and Customer Payment Behavior Analytics"
                 });
+
+                var xmlFile = $"{Assembly.GetExecutingAssembly().GetName().Name}.xml";
+                var xmlPath = Path.Combine(AppContext.BaseDirectory, xmlFile);
+                if (File.Exists(xmlPath))
+                {
+                    c.IncludeXmlComments(xmlPath);
+                }
 
                 c.AddSecurityDefinition("Bearer", new OpenApiSecurityScheme
                 {

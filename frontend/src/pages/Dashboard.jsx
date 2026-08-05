@@ -1,13 +1,563 @@
-import React from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import {
+  FileText,
+  CreditCard,
+  DollarSign,
+  Clock,
+  AlertTriangle,
+  Activity,
+  RefreshCw,
+} from 'lucide-react';
+import dashboardService from '../services/dashboardService';
+import KPICard from '../components/KPICard';
+import WeeklySummary from '../components/WeeklySummary';
+import CategoryCustomersModal from '../components/CategoryCustomersModal';
+import useTransactions from '../hooks/useTransactions';
+import TransactionFilters from '../components/TransactionFilters';
+import TransactionTable from '../components/TransactionTable';
+import SearchBar from '../components/SearchBar';
+import Pagination from '../components/Pagination';
+import CustomerSearchModal from '../components/CustomerSearchModal';
+import ErrorState from '../components/ErrorState';
+
+// ─── Helpers ────────────────────────────────────────────────────────────────
+
+const formatCurrency = (value) => {
+  if (value == null) return '—';
+  return `Rs. ${Number(value).toLocaleString('en-LK', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  })}`;
+};
+
+const formatPercent = (value) => {
+  if (value == null) return '—';
+  return `${Number(value).toFixed(1)}%`;
+};
+
+const formatNumber = (value) => {
+  if (value == null) return '—';
+  return Number(value).toLocaleString();
+};
+
+// ─── Section wrapper ─────────────────────────────────────────────────────────
+
+const Section = ({ title, subtitle, children, action }) => (
+  <div>
+    <div className="flex items-center justify-between mb-4">
+      <div>
+        <h2 className="text-base font-semibold text-slate-800">{title}</h2>
+        {subtitle && <p className="text-xs text-slate-400 mt-0.5">{subtitle}</p>}
+      </div>
+      {action}
+    </div>
+    {children}
+  </div>
+);
+
+// ─── Main Dashboard ───────────────────────────────────────────────────────────
 
 const Dashboard = () => {
+  // Metrics
+  const [metrics, setMetrics] = useState(null);
+  const [metricsLoading, setMetricsLoading] = useState(true);
+  const [metricsError, setMetricsError] = useState(null);
+
+  // Weekly Summary
+  const [weeklySummary, setWeeklySummary] = useState([]);
+  const [summaryLoading, setSummaryLoading] = useState(true);
+  const [summaryError, setSummaryError] = useState(null);
+
+  // Transaction analysis module
+  const {
+    category: transactionCategory,
+    setCategory: setTransactionCategory,
+    transactions,
+    loading: transactionsLoading,
+    error: transactionsError,
+    refresh: refreshTransactions,
+  } = useTransactions();
+
+  const [searchQuery, setSearchQuery] = useState('');
+  const [debouncedSearchQuery, setDebouncedSearchQuery] = useState('');
+  const [sortConfig, setSortConfig] = useState({ key: 'paymentDate', direction: 'desc' });
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
+
+  const [customerProfile, setCustomerProfile] = useState(null);
+  const [customerProfileLoading, setCustomerProfileLoading] = useState(false);
+  const [customerProfileError, setCustomerProfileError] = useState(null);
+  const [customerModalOpen, setCustomerModalOpen] = useState(false);
+  const [activeAccountNo, setActiveAccountNo] = useState('');
+  const profileRequestIdRef = useRef(0);
+
+  // Category transaction modal
+  const [selectedCategory, setSelectedCategory] = useState(null);
+  const [categoryTransactions, setCategoryTransactions] = useState([]);
+  const [categoryModalOpen, setCategoryModalOpen] = useState(false);
+  const [categoryTransactionsLoading, setCategoryTransactionsLoading] = useState(false);
+  const [categoryTransactionsError, setCategoryTransactionsError] = useState(null);
+  const transactionsCacheRef = useRef({});
+  const requestIdRef = useRef(0);
+
+  // Last refresh timestamp
+  const [lastRefreshed, setLastRefreshed] = useState(null);
+
+  // ── Fetch metrics ──────────────────────────────────────────────────────────
+  const fetchMetrics = useCallback(async () => {
+    setMetricsLoading(true);
+    setMetricsError(null);
+    try {
+      const res = await dashboardService.getMetrics();
+      if (res && res.success) {
+        setMetrics(res.data);
+      } else {
+        setMetricsError(res?.message || 'Unexpected response from server.');
+      }
+    } catch (err) {
+      setMetricsError(
+        err?.response?.data?.message ||
+        err?.message ||
+        'Unable to reach the API server. Ensure the backend is running.'
+      );
+    } finally {
+      setMetricsLoading(false);
+    }
+  }, []);
+
+  // ── Fetch weekly summary ───────────────────────────────────────────────────
+  const fetchWeeklySummary = useCallback(async () => {
+    setSummaryLoading(true);
+    setSummaryError(null);
+    try {
+      const res = await dashboardService.getWeeklySummary();
+      if (res && res.success) {
+        setWeeklySummary(res.data || []);
+      } else {
+        setSummaryError(res?.message || 'Unexpected response from server.');
+      }
+    } catch (err) {
+      setSummaryError(
+        err?.response?.data?.message ||
+        err?.message ||
+        'Unable to reach the API server.'
+      );
+    } finally {
+      setSummaryLoading(false);
+    }
+  }, []);
+
+  // ── Initial load ───────────────────────────────────────────────────────────
+  const loadAll = useCallback(async () => {
+    await Promise.all([fetchMetrics(), fetchWeeklySummary()]);
+    setLastRefreshed(new Date());
+  }, [fetchMetrics, fetchWeeklySummary]);
+
+  const handleCategorySelect = useCallback(async (category) => {
+    if (!category) return;
+
+    setSelectedCategory(category);
+    setCategoryModalOpen(true);
+
+    const cachedTransactions = transactionsCacheRef.current[category];
+    if (cachedTransactions) {
+      setCategoryTransactions(cachedTransactions);
+      setCategoryTransactionsError(null);
+      setCategoryTransactionsLoading(false);
+      return;
+    }
+
+    const requestId = ++requestIdRef.current;
+    setCategoryTransactionsLoading(true);
+    setCategoryTransactionsError(null);
+
+    try {
+      const res = await dashboardService.getTransactions(category);
+      if (requestId !== requestIdRef.current) return;
+
+      if (res && res.success) {
+        const transactions = res.data || [];
+        transactionsCacheRef.current = {
+          ...transactionsCacheRef.current,
+          [category]: transactions,
+        };
+        setCategoryTransactions(transactions);
+      } else {
+        setCategoryTransactionsError(res?.message || 'Unexpected response from server.');
+        setCategoryTransactions([]);
+      }
+    } catch (err) {
+      if (requestId !== requestIdRef.current) return;
+
+      setCategoryTransactionsError(
+        err?.response?.data?.message ||
+        err?.message ||
+        'Unable to load category transactions.'
+      );
+      setCategoryTransactions([]);
+    } finally {
+      if (requestId === requestIdRef.current) {
+        setCategoryTransactionsLoading(false);
+      }
+    }
+  }, []);
+
+  const handleModalClose = useCallback(() => {
+    setCategoryModalOpen(false);
+    setCategoryTransactionsError(null);
+    requestIdRef.current += 1;
+  }, []);
+
+  const handleModalRetry = useCallback(() => {
+    if (selectedCategory) {
+      handleCategorySelect(selectedCategory);
+    }
+  }, [handleCategorySelect, selectedCategory]);
+
+  const weeklySummarySection = useMemo(() => (
+    <WeeklySummary
+      data={weeklySummary}
+      loading={summaryLoading}
+      error={summaryError}
+      selectedCategory={selectedCategory}
+      onCategorySelect={handleCategorySelect}
+      onRetry={fetchWeeklySummary}
+    />
+  ), [weeklySummary, summaryLoading, summaryError, selectedCategory, handleCategorySelect, fetchWeeklySummary]);
+
+  const normalizedQuery = debouncedSearchQuery.trim().toLowerCase();
+
+  const filteredTransactions = useMemo(() => {
+    if (!normalizedQuery) return transactions;
+
+    return transactions.filter((transaction) =>
+      String(transaction.accountNo || '').toLowerCase().includes(normalizedQuery)
+    );
+  }, [transactions, normalizedQuery]);
+
+  const sortedTransactions = useMemo(() => {
+    const sorted = [...filteredTransactions];
+    const { key, direction } = sortConfig;
+
+    const compareNumbers = (a, b) => {
+      const left = Number(a ?? 0);
+      const right = Number(b ?? 0);
+      return left - right;
+    };
+
+    sorted.sort((left, right) => {
+      let result = 0;
+
+      if (key === 'paymentDate') {
+        result = new Date(left.paymentDate || 0) - new Date(right.paymentDate || 0);
+      } else if (key === 'gapDays') {
+        result = compareNumbers(left.gapDays, right.gapDays);
+      } else if (key === 'paymentAmount') {
+        result = compareNumbers(left.paymentAmount, right.paymentAmount);
+      } else if (key === 'billAmount') {
+        result = compareNumbers(left.billAmount, right.billAmount);
+      }
+
+      return direction === 'asc' ? result : -result;
+    });
+
+    return sorted;
+  }, [filteredTransactions, sortConfig]);
+
+  const totalTransactionPages = useMemo(
+    () => Math.max(1, Math.ceil(sortedTransactions.length / pageSize)),
+    [sortedTransactions.length, pageSize]
+  );
+
+  const paginatedTransactions = useMemo(() => {
+    const start = (currentPage - 1) * pageSize;
+    return sortedTransactions.slice(start, start + pageSize);
+  }, [sortedTransactions, currentPage, pageSize]);
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [transactionCategory, debouncedSearchQuery, pageSize, sortConfig.key, sortConfig.direction]);
+
+  useEffect(() => {
+    const timer = setTimeout(() => setDebouncedSearchQuery(searchQuery), 400);
+    return () => clearTimeout(timer);
+  }, [searchQuery]);
+
+  const openCustomerProfile = useCallback(async (accountNo) => {
+    if (!accountNo) return;
+
+    setActiveAccountNo(accountNo);
+    setCustomerModalOpen(true);
+    const requestId = ++profileRequestIdRef.current;
+    setCustomerProfileLoading(true);
+    setCustomerProfileError(null);
+    setCustomerProfile(null);
+
+    try {
+      const response = await dashboardService.getCustomerProfile(accountNo);
+      if (requestId !== profileRequestIdRef.current) return;
+
+      if (response && response.success) {
+        setCustomerProfile(response.data || null);
+      } else {
+        setCustomerProfileError(response?.message || 'Unexpected response from server.');
+      }
+    } catch (exception) {
+      if (requestId !== profileRequestIdRef.current) return;
+
+      setCustomerProfileError(
+        exception?.response?.data?.message ||
+        exception?.message ||
+        'Unable to load customer profile.'
+      );
+    } finally {
+      if (requestId === profileRequestIdRef.current) {
+        setCustomerProfileLoading(false);
+      }
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!normalizedQuery) return;
+
+    const exactMatch = transactions.find((item) => String(item.accountNo || '').toLowerCase() === normalizedQuery);
+    if (exactMatch) {
+      openCustomerProfile(exactMatch.accountNo);
+    }
+  }, [normalizedQuery, transactions, openCustomerProfile]);
+
+  const handleSort = useCallback((key) => {
+    setSortConfig((current) => {
+      if (current.key === key) {
+        return {
+          key,
+          direction: current.direction === 'asc' ? 'desc' : 'asc',
+        };
+      }
+
+      return { key, direction: 'asc' };
+    });
+  }, []);
+
+  const handleSearchChange = useCallback((value) => {
+    setSearchQuery(value);
+  }, []);
+
+  const handleSearchDebounced = useCallback((value) => {
+    setDebouncedSearchQuery(value);
+  }, []);
+
+  const handleCustomerRetry = useCallback(() => {
+    if (activeAccountNo) {
+      openCustomerProfile(activeAccountNo);
+    }
+  }, [activeAccountNo, openCustomerProfile]);
+
+  useEffect(() => {
+    loadAll();
+  }, [loadAll]);
+
+  // ── KPI card definitions ───────────────────────────────────────────────────
+  const kpiCards = [
+    {
+      id: 'kpi-total-bills',
+      title: 'Total Bills',
+      value: metricsLoading ? null : formatNumber(metrics?.totalBills),
+      subtitle: 'All billing records in system',
+      icon: FileText,
+      colorScheme: 'blue',
+    },
+    {
+      id: 'kpi-total-payments',
+      title: 'Total Payments',
+      value: metricsLoading ? null : formatNumber(metrics?.totalPayments),
+      subtitle: 'Successful payment transactions',
+      icon: CreditCard,
+      colorScheme: 'emerald',
+    },
+    {
+      id: 'kpi-total-revenue',
+      title: 'Total Revenue',
+      value: metricsLoading ? null : formatCurrency(metrics?.totalRevenue),
+      subtitle: 'Aggregate collected revenue',
+      icon: DollarSign,
+      colorScheme: 'purple',
+    },
+    {
+      id: 'kpi-avg-gap',
+      title: 'Avg. Payment Gap',
+      value: metricsLoading ? null : (metrics?.averagePaymentGap != null ? `${Number(metrics.averagePaymentGap).toFixed(1)} days` : '—'),
+      subtitle: 'Mean days between bill & payment',
+      icon: Clock,
+      colorScheme: 'amber',
+    },
+    {
+      id: 'kpi-late-pct',
+      title: 'Late Payment Rate',
+      value: metricsLoading ? null : formatPercent(metrics?.latePaymentPercentage),
+      subtitle: 'Payments classified as late',
+      icon: AlertTriangle,
+      colorScheme: 'rose',
+    },
+  ];
+
   return (
-    <div className="p-6 max-w-7xl mx-auto space-y-6">
-      <div className="bg-white p-6 rounded-lg shadow-sm border border-slate-200">
-        <h1 className="text-2xl font-bold text-slate-800">LECO Bill Payment Gap Dashboard</h1>
-        <p className="text-slate-600 mt-2">
-          System foundation initialized successfully. Dashboard modules and interactive analytics ready for future phase implementation.
-        </p>
+    <div className="min-h-screen bg-slate-50">
+      {/* ── Page header ── */}
+      <div className="bg-white border-b border-slate-200 px-4 sm:px-6 lg:px-8 py-5">
+        <div className="max-w-7xl mx-auto flex items-start justify-between">
+          <div>
+            <h1 className="text-xl font-bold text-slate-900">Payment Gap Analytics</h1>
+            <p className="text-sm text-slate-500 mt-0.5">
+              Overview of customer bill payment patterns and gap classifications
+            </p>
+          </div>
+          <div className="flex items-center space-x-3">
+            {lastRefreshed && (
+              <p className="hidden sm:block text-xs text-slate-400">
+                Updated {lastRefreshed.toLocaleTimeString()}
+              </p>
+            )}
+            <button
+              id="btn-refresh-dashboard"
+              onClick={loadAll}
+              disabled={metricsLoading || summaryLoading}
+              className="flex items-center space-x-1.5 text-sm font-medium text-slate-600 hover:text-blue-700 bg-white hover:bg-blue-50 border border-slate-300 hover:border-blue-300 px-3 py-1.5 rounded-lg transition-all duration-200 disabled:opacity-40 disabled:cursor-not-allowed"
+            >
+              <RefreshCw size={14} className={(metricsLoading || summaryLoading) ? 'animate-spin' : ''} />
+              <span>Refresh</span>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* ── Main content ── */}
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-8">
+
+        {/* ── KPI Grid ── */}
+        <Section
+          title="Key Performance Indicators"
+          subtitle="Real-time aggregated metrics across all billing records"
+        >
+          {metricsError ? (
+            <ErrorState message={metricsError} onRetry={fetchMetrics} />
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-4">
+              {kpiCards.map((card) => (
+                <KPICard
+                  key={card.id}
+                  title={card.title}
+                  value={card.value}
+                  subtitle={card.subtitle}
+                  icon={card.icon}
+                  colorScheme={card.colorScheme}
+                  loading={metricsLoading}
+                />
+              ))}
+            </div>
+          )}
+        </Section>
+
+        {/* ── Weekly Summary ── */}
+        <Section
+          title="Payment Gap Category Breakdown"
+          subtitle="Interactive charts and category summaries across the 5 payment gap classifications"
+          action={<span className="text-xs text-slate-400 hidden sm:block">{weeklySummary.length > 0 && `${weeklySummary.length} categories`}</span>}
+        >
+          {weeklySummarySection}
+        </Section>
+
+        {/* ── Info Banner ── */}
+        <div className="bg-blue-50 border border-blue-100 rounded-xl px-5 py-4 flex items-start space-x-3">
+          <div className="w-5 h-5 text-blue-500 flex-shrink-0 mt-0.5">
+            <Activity size={18} />
+          </div>
+          <div>
+            <p className="text-sm font-medium text-blue-800">Dashboard is live</p>
+            <p className="text-xs text-blue-600 mt-0.5">
+              Analytics charts, transaction filtering, and export features are being implemented in the next phase.
+            </p>
+          </div>
+        </div>
+
+        {/* ── Transaction Analysis ── */}
+        <Section
+          title="Customer Management & Transaction Analysis"
+          subtitle="Search accounts, filter by category, sort transaction records, and inspect customer-level payment history"
+        >
+          <div className="space-y-4 rounded-3xl border border-slate-200 bg-slate-50 p-4 sm:p-5">
+            <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_auto] xl:items-center">
+              <SearchBar
+                value={searchQuery}
+                onChange={handleSearchChange}
+                onDebouncedChange={handleSearchDebounced}
+                loading={customerProfileLoading}
+                placeholder="Search customer account number"
+              />
+              <div className="text-sm text-slate-500 xl:text-right">
+                {normalizedQuery ? (
+                  <span>
+                    Showing {filteredTransactions.length} record{filteredTransactions.length === 1 ? '' : 's'} for account search
+                  </span>
+                ) : (
+                  <span>Search is scoped to the current transaction dataset</span>
+                )}
+              </div>
+            </div>
+
+            <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+              <TransactionFilters value={transactionCategory} onChange={setTransactionCategory} />
+              <div className="flex items-center gap-3 text-sm text-slate-500">
+                <span>{sortedTransactions.length} records</span>
+                <button
+                  type="button"
+                  onClick={refreshTransactions}
+                  className="rounded-xl border border-slate-200 bg-white px-3 py-2 font-medium text-slate-600 transition hover:border-slate-300 hover:text-slate-900"
+                >
+                  Refresh
+                </button>
+              </div>
+            </div>
+
+            <TransactionTable
+              transactions={paginatedTransactions}
+              loading={transactionsLoading}
+              error={transactionsError}
+              onRetry={refreshTransactions}
+              onCustomerSelect={openCustomerProfile}
+              sortConfig={sortConfig}
+              onSort={handleSort}
+            />
+
+            <Pagination
+              currentPage={currentPage}
+              totalPages={totalTransactionPages}
+              pageSize={pageSize}
+              totalItems={sortedTransactions.length}
+              onPageChange={setCurrentPage}
+              onPageSizeChange={setPageSize}
+            />
+          </div>
+        </Section>
+
+        <CustomerSearchModal
+          open={customerModalOpen}
+          customer={customerProfile}
+          loading={customerProfileLoading}
+          error={customerProfileError}
+          onClose={() => setCustomerModalOpen(false)}
+          onRetry={handleCustomerRetry}
+        />
+
+        <CategoryCustomersModal
+          open={categoryModalOpen}
+          category={selectedCategory}
+          transactions={categoryTransactions}
+          loading={categoryTransactionsLoading}
+          error={categoryTransactionsError}
+          onClose={handleModalClose}
+          onRetry={handleModalRetry}
+        />
       </div>
     </div>
   );
