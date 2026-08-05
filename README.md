@@ -18,6 +18,8 @@ The system is organized as a clean architecture solution with separate API, Appl
 - Excel, CSV, and PDF export support
 - Toast notifications, skeleton loaders, empty states, and error states
 - Responsive UI for desktop, laptop, tablet, and mobile
+- Environment-based API configuration for safer local and demo usage
+- JWT session restoration with expired-token cleanup
 
 ## Technology Stack
 
@@ -117,7 +119,13 @@ Common filter query parameters supported by reporting endpoints:
 
 1. Open the `frontend` folder.
 2. Install npm dependencies.
-3. Ensure the API base URL in `src/services/apiClient.js` matches the backend host.
+3. Set `VITE_API_BASE_URL` if the backend host is not `http://localhost:5000/api`.
+
+Example:
+
+```bash
+VITE_API_BASE_URL=http://localhost:5000/api
+```
 
 ## Running Instructions
 
@@ -134,7 +142,9 @@ Common filter query parameters supported by reporting endpoints:
 
 ## Testing
 
-Backend verification is implemented with xUnit tests covering category classification, dashboard metrics, weekly summaries, customer profiles, and reporting behavior.
+Backend verification is implemented with xUnit tests covering category classification, dashboard metrics, weekly summaries, customer profiles, transaction reporting, and customer profile bill matching behavior.
+
+Frontend verification is centered on the existing guarded routes, loading/error states, and request interception in the shared API client.
 
 ## Notes
 

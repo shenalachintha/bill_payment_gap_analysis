@@ -42,9 +42,9 @@ const formatNumber = (value) => {
 
 // ─── Section wrapper ─────────────────────────────────────────────────────────
 
-const Section = ({ title, subtitle, children, action }) => (
+const Section = ({ id, title, subtitle, children, action }) => (
   <div>
-    <div className="flex items-center justify-between mb-4">
+    <div id={id} className="flex items-center justify-between mb-4 scroll-mt-28">
       <div>
         <h2 className="text-base font-semibold text-slate-800">{title}</h2>
         {subtitle && <p className="text-xs text-slate-400 mt-0.5">{subtitle}</p>}
@@ -436,6 +436,7 @@ const Dashboard = () => {
 
         {/* ── KPI Grid ── */}
         <Section
+          id="kpi-overview"
           title="Key Performance Indicators"
           subtitle="Real-time aggregated metrics across all billing records"
         >
@@ -460,6 +461,7 @@ const Dashboard = () => {
 
         {/* ── Weekly Summary ── */}
         <Section
+          id="weekly-summary"
           title="Payment Gap Category Breakdown"
           subtitle="Interactive charts and category summaries across the 5 payment gap classifications"
           action={<span className="text-xs text-slate-400 hidden sm:block">{weeklySummary.length > 0 && `${weeklySummary.length} categories`}</span>}
@@ -482,6 +484,7 @@ const Dashboard = () => {
 
         {/* ── Transaction Analysis ── */}
         <Section
+          id="transaction-analysis"
           title="Customer Management & Transaction Analysis"
           subtitle="Search accounts, filter by category, sort transaction records, and inspect customer-level payment history"
         >

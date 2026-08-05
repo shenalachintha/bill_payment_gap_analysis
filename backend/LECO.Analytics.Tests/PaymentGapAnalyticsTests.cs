@@ -136,6 +136,67 @@ namespace LECO.Analytics.Tests
         }
 
         [Fact]
+        public async Task CustomerService_GetCustomerByAccountNo_UsesLatestBillBeforeEachPayment()
+        {
+            using var context = GetInMemoryDbContext();
+
+            context.Bills.AddRange(
+                new LECO.Analytics.Domain.Entities.Bill
+                {
+                    BillId = "BILL-001",
+                    AccountNo = "ACC-OPT-001",
+                    EnteredDate = new DateTime(2026, 6, 1),
+                    BillStatus = "Issued",
+                    RoBillValue = 1000m,
+                    MachineBillValue = 0m,
+                    AccountBalance = 0m
+                },
+                new LECO.Analytics.Domain.Entities.Bill
+                {
+                    BillId = "BILL-002",
+                    AccountNo = "ACC-OPT-001",
+                    EnteredDate = new DateTime(2026, 6, 15),
+                    BillStatus = "Issued",
+                    RoBillValue = 1500m,
+                    MachineBillValue = 0m,
+                    AccountBalance = 0m
+                });
+
+            context.Payments.AddRange(
+                new LECO.Analytics.Domain.Entities.Payment
+                {
+                    ReceiptNo = "RCPT-001",
+                    AccountNo = "ACC-OPT-001",
+                    TransactionDateTime = new DateTime(2026, 6, 20),
+                    PaymentDateTime = new DateTime(2026, 6, 20),
+                    TotalAmount = 1400m,
+                    Status = "SUCCESS"
+                },
+                new LECO.Analytics.Domain.Entities.Payment
+                {
+                    ReceiptNo = "RCPT-002",
+                    AccountNo = "ACC-OPT-001",
+                    TransactionDateTime = new DateTime(2026, 6, 25),
+                    PaymentDateTime = new DateTime(2026, 6, 25),
+                    TotalAmount = 1600m,
+                    Status = "SUCCESS"
+                });
+
+            await context.SaveChangesAsync();
+
+            var categoryService = new PaymentGapCategoryService();
+            var customerService = new CustomerService(context, categoryService);
+
+            var profile = await customerService.GetCustomerByAccountNoAsync("ACC-OPT-001");
+
+            Assert.NotNull(profile);
+            Assert.Equal(2, profile!.PaymentHistory.Count);
+            Assert.Equal("BILL-002", profile.PaymentHistory[0].BillId);
+            Assert.Equal("BILL-001", profile.PaymentHistory[1].BillId);
+            Assert.Equal("2nd Week", profile.CurrentCategory);
+        }
+
+        [Fact]
         public async Task ReportService_GetSummary_RespectsDateAndStatusFilters()
         {
             using var context = GetInMemoryDbContext();

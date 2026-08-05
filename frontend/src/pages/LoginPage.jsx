@@ -32,14 +32,19 @@ const LoginPage = () => {
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-slate-100 p-4">
-      <div className="max-w-md w-full bg-white rounded-xl shadow-md p-8 border border-slate-200">
-        <div className="text-center mb-6">
-          <div className="inline-block bg-blue-600 text-white font-extrabold px-4 py-2 rounded-lg text-xl tracking-wide mb-3">
+    <div className="relative flex min-h-screen items-center justify-center overflow-hidden p-4">
+      <div className="absolute inset-0 bg-[radial-gradient(circle_at_top_left,_rgba(37,99,235,0.16),_transparent_28%),radial-gradient(circle_at_bottom_right,_rgba(15,118,110,0.12),_transparent_24%),linear-gradient(180deg,_#f8fafc_0%,_#eef2ff_100%)]" />
+      <div className="absolute left-8 top-10 hidden h-44 w-44 rounded-full bg-blue-400/10 blur-3xl lg:block" />
+      <div className="absolute bottom-10 right-8 hidden h-56 w-56 rounded-full bg-teal-400/10 blur-3xl lg:block" />
+
+      <div className="relative w-full max-w-md rounded-[2rem] border border-white/70 bg-white/85 p-8 shadow-[0_24px_80px_rgba(15,23,42,0.12)] backdrop-blur-xl">
+        <div className="mb-6 text-center">
+          <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-gradient-to-br from-blue-600 to-cyan-500 text-xl font-extrabold text-white shadow-lg shadow-blue-500/25">
             LECO
           </div>
-          <h2 className="text-2xl font-bold text-slate-800">Analytics Portal Login</h2>
-          <p className="text-sm text-slate-500 mt-1">Customer Bill Payment Gap Analytics Dashboard</p>
+          <p className="text-xs font-semibold uppercase tracking-[0.28em] text-slate-400">Enterprise analytics portal</p>
+          <h2 className="mt-2 text-3xl font-bold tracking-tight text-slate-950">Sign in to continue</h2>
+          <p className="mt-2 text-sm text-slate-500">Customer bill payment gap analytics dashboard</p>
         </div>
 
         {error && (
@@ -56,7 +61,7 @@ const LoginPage = () => {
               value={username}
               onChange={(e) => setUsername(e.target.value)}
               placeholder="e.g. admin"
-              className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+              className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-blue-400 focus:bg-white focus:ring-4 focus:ring-blue-100"
               disabled={isSubmitting}
             />
           </div>
@@ -68,7 +73,7 @@ const LoginPage = () => {
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               placeholder="e.g. admin123"
-              className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+              className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-blue-400 focus:bg-white focus:ring-4 focus:ring-blue-100"
               disabled={isSubmitting}
             />
           </div>
@@ -76,7 +81,7 @@ const LoginPage = () => {
           <button
             type="submit"
             disabled={isSubmitting}
-            className="w-full bg-blue-600 hover:bg-blue-700 text-white font-semibold py-2.5 rounded-lg transition duration-200 flex items-center justify-center space-x-2 disabled:opacity-50"
+            className="w-full rounded-2xl bg-slate-950 px-4 py-3 font-semibold text-white shadow-lg shadow-slate-950/20 transition hover:bg-slate-800 disabled:opacity-50"
           >
             {isSubmitting ? (
               <>
@@ -89,7 +94,7 @@ const LoginPage = () => {
           </button>
         </form>
 
-        <div className="mt-6 pt-4 border-t border-slate-100 text-center">
+        <div className="mt-6 border-t border-slate-100 pt-4 text-center">
           <p className="text-xs text-slate-400">
             Demo Credentials: <span className="font-mono text-slate-600 font-semibold">admin</span> / <span className="font-mono text-slate-600 font-semibold">admin123</span>
           </p>

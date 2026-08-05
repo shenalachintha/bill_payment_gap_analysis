@@ -22,9 +22,9 @@ namespace LECO.Analytics.Application.Services
 
         public async Task<DashboardMetricDto> GetDashboardMetricsAsync()
         {
-            var totalBillsCount = await _context.Bills.CountAsync();
-            var totalPaymentsCount = await _context.Payments.CountAsync();
-            var totalRevenue = await _context.Payments.SumAsync(p => (decimal?)p.TotalAmount) ?? 0m;
+            var totalBillsCount = await _context.Bills.AsNoTracking().CountAsync();
+            var totalPaymentsCount = await _context.Payments.AsNoTracking().CountAsync();
+            var totalRevenue = await _context.Payments.AsNoTracking().SumAsync(p => (decimal?)p.TotalAmount) ?? 0m;
 
             var joinedTransactions = await (from p in _context.Payments.AsNoTracking()
                                             join b in _context.Bills.AsNoTracking() on p.AccountNo equals b.AccountNo
@@ -80,7 +80,13 @@ namespace LECO.Analytics.Application.Services
             {
                 d.AccountNo,
                 GapDays = _categoryService.CalculateGapDays(d.BillDate, d.PaymentDate),
-                Category = _categoryService.GetCategory(_categoryService.CalculateGapDays(d.BillDate, d.PaymentDate)),
+                d.PaymentAmount
+            })
+            .Select(d => new
+            {
+                d.AccountNo,
+                d.GapDays,
+                Category = _categoryService.GetCategory(d.GapDays),
                 d.PaymentAmount
             }).ToList();
 

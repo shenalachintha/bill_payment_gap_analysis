@@ -1,7 +1,14 @@
 import axios from 'axios';
+import { isJwtExpired } from '../utils/authToken';
+
+const normalizeBaseUrl = (value) => value.replace(/\/+$/, '');
+
+const apiBaseUrl = normalizeBaseUrl(
+  import.meta.env.VITE_API_BASE_URL?.trim() || 'http://localhost:5000/api'
+);
 
 const apiClient = axios.create({
-  baseURL: 'http://localhost:5000/api',
+  baseURL: apiBaseUrl,
   headers: {
     'Content-Type': 'application/json',
   },
@@ -12,8 +19,14 @@ const apiClient = axios.create({
 apiClient.interceptors.request.use(
   (config) => {
     const token = localStorage.getItem('leco_token');
-    if (token) {
+    if (token && !isJwtExpired(token)) {
       config.headers.Authorization = `Bearer ${token}`;
+    } else {
+      localStorage.removeItem('leco_token');
+      localStorage.removeItem('leco_user');
+      if (config.headers?.Authorization) {
+        delete config.headers.Authorization;
+      }
     }
     return config;
   },
@@ -28,6 +41,7 @@ apiClient.interceptors.response.use(
   (error) => {
     if (error.response && error.response.status === 401) {
       localStorage.removeItem('leco_token');
+      localStorage.removeItem('leco_user');
       // Redirect to login or dispatch auth error if needed in future phase
     }
     return Promise.reject(error);

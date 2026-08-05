@@ -28,30 +28,33 @@ namespace LECO.Analytics.Application.Services
 
             var cleanAccountNo = accountNo.Trim();
 
-            // Fetch latest bill for account
-            var latestBill = await _context.Bills.AsNoTracking()
+            var bills = await _context.Bills.AsNoTracking()
                 .Where(b => b.AccountNo == cleanAccountNo)
                 .OrderByDescending(b => b.EnteredDate)
-                .FirstOrDefaultAsync();
+                .ToListAsync();
 
-            // Fetch payments for account
             var payments = await _context.Payments.AsNoTracking()
                 .Where(p => p.AccountNo == cleanAccountNo)
                 .OrderByDescending(p => p.TransactionDateTime)
                 .ToListAsync();
 
-            if (latestBill == null && !payments.Any())
+            if (!bills.Any() && !payments.Any())
             {
                 return null;
             }
 
+            var latestBill = bills.FirstOrDefault();
+            var billIndex = 0;
+
             var paymentHistory = new List<TransactionDto>();
             foreach (var payment in payments)
             {
-                var billForPayment = await _context.Bills.AsNoTracking()
-                    .Where(b => b.AccountNo == cleanAccountNo && b.EnteredDate <= payment.TransactionDateTime)
-                    .OrderByDescending(b => b.EnteredDate)
-                    .FirstOrDefaultAsync() ?? latestBill;
+                while (billIndex < bills.Count && bills[billIndex].EnteredDate > payment.TransactionDateTime)
+                {
+                    billIndex++;
+                }
+
+                var billForPayment = billIndex < bills.Count ? bills[billIndex] : latestBill;
 
                 var billDate = billForPayment?.EnteredDate ?? payment.TransactionDateTime;
                 var gapDays = _categoryService.CalculateGapDays(billDate, payment.TransactionDateTime);
