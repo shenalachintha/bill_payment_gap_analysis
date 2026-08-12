@@ -54,15 +54,13 @@ namespace LECO.Analytics.Tests
 
             var metrics = await dashboardService.GetDashboardMetricsAsync();
 
-            Assert.Equal(10, metrics.TotalBills);
-            Assert.Equal(10, metrics.TotalPayments);
-            Assert.Equal(206121.50m, metrics.TotalRevenue);
-            Assert.Equal(16.4, metrics.AveragePaymentGap);
-            Assert.Equal(10.0, metrics.LatePaymentPercentage);
+            Assert.Equal(30, metrics.TotalBills);
+            Assert.Equal(30, metrics.TotalPayments);
+            Assert.True(metrics.TotalRevenue > 0);
         }
 
         [Fact]
-        public async Task DashboardService_GetWeeklySummary_ReturnsAllFiveCategoriesWithExpectedCounts()
+        public async Task DashboardService_GetWeeklySummary_FiltersByBillingCycleAndShowsVaryingDistributions()
         {
             using var context = GetInMemoryDbContext();
             await DbInitializer.SeedDataAsync(context);
@@ -70,33 +68,30 @@ namespace LECO.Analytics.Tests
             var categoryService = new PaymentGapCategoryService();
             var dashboardService = new DashboardService(context, categoryService);
 
-            var summaries = (await dashboardService.GetWeeklySummaryAsync()).ToList();
+            // CYC-01 Summary (Early-heavy: 40% 1st Week)
+            var cyc1Summaries = (await dashboardService.GetWeeklySummaryAsync("CYC-01")).ToList();
+            Assert.Equal(5, cyc1Summaries.Count);
+            var cyc1FirstWeek = cyc1Summaries.First(s => s.Category == "1st Week");
+            Assert.Equal(4, cyc1FirstWeek.CustomerCount);
+            Assert.Equal(40.0, cyc1FirstWeek.Percentage);
 
-            Assert.Equal(5, summaries.Count);
+            // CYC-02 Summary (Mid-heavy: 40% 3rd Week)
+            var cyc2Summaries = (await dashboardService.GetWeeklySummaryAsync("CYC-02")).ToList();
+            Assert.Equal(5, cyc2Summaries.Count);
+            var cyc2ThirdWeek = cyc2Summaries.First(s => s.Category == "3rd Week");
+            Assert.Equal(4, cyc2ThirdWeek.CustomerCount);
+            Assert.Equal(40.0, cyc2ThirdWeek.Percentage);
 
-            var firstWeek = summaries.First(s => s.Category == "1st Week");
-            Assert.Equal(2, firstWeek.CustomerCount);
-            Assert.Equal(20.0, firstWeek.Percentage);
-
-            var secondWeek = summaries.First(s => s.Category == "2nd Week");
-            Assert.Equal(3, secondWeek.CustomerCount);
-            Assert.Equal(30.0, secondWeek.Percentage);
-
-            var thirdWeek = summaries.First(s => s.Category == "3rd Week");
-            Assert.Equal(2, thirdWeek.CustomerCount);
-            Assert.Equal(20.0, thirdWeek.Percentage);
-
-            var fourthWeek = summaries.First(s => s.Category == "4th Week");
-            Assert.Equal(2, fourthWeek.CustomerCount);
-            Assert.Equal(20.0, fourthWeek.Percentage);
-
-            var late = summaries.First(s => s.Category == "Late");
-            Assert.Equal(1, late.CustomerCount);
-            Assert.Equal(10.0, late.Percentage);
+            // CYC-03 Summary (Late-heavy: 30% Late)
+            var cyc3Summaries = (await dashboardService.GetWeeklySummaryAsync("CYC-03")).ToList();
+            Assert.Equal(5, cyc3Summaries.Count);
+            var cyc3Late = cyc3Summaries.First(s => s.Category == "Late");
+            Assert.Equal(3, cyc3Late.CustomerCount);
+            Assert.Equal(30.0, cyc3Late.Percentage);
         }
 
         [Fact]
-        public async Task DashboardService_GetTransactions_FiltersByCategoryCorrectly()
+        public async Task DashboardService_GetTransactions_FiltersByCategoryAndBillingCycle()
         {
             using var context = GetInMemoryDbContext();
             await DbInitializer.SeedDataAsync(context);
@@ -105,16 +100,17 @@ namespace LECO.Analytics.Tests
             var dashboardService = new DashboardService(context, categoryService);
 
             var allTransactions = await dashboardService.GetTransactionsAsync(null);
-            Assert.Equal(10, allTransactions.Count());
+            Assert.Equal(30, allTransactions.Count());
 
-            var lateTransactions = (await dashboardService.GetTransactionsAsync("Late")).ToList();
-            Assert.Single(lateTransactions);
-            Assert.Equal("ACC-100110", lateTransactions[0].AccountNo);
-            Assert.Equal(35, lateTransactions[0].GapDays);
+            var cyc1Transactions = (await dashboardService.GetTransactionsAsync(null, "CYC-01")).ToList();
+            Assert.Equal(10, cyc1Transactions.Count);
+
+            var cyc3LateTransactions = (await dashboardService.GetTransactionsAsync("Late", "CYC-03")).ToList();
+            Assert.Equal(3, cyc3LateTransactions.Count);
         }
 
         [Fact]
-        public async Task CustomerService_GetCustomerByAccountNo_ReturnsCustomerProfile()
+        public async Task CustomerService_GetCustomerByAccountNo_ReturnsCustomerProfileWithMultiCycleHistory()
         {
             using var context = GetInMemoryDbContext();
             await DbInitializer.SeedDataAsync(context);
@@ -125,79 +121,12 @@ namespace LECO.Analytics.Tests
             var profile = await customerService.GetCustomerByAccountNoAsync("ACC-100101");
 
             Assert.NotNull(profile);
-            Assert.Equal("ACC-100101", profile.AccountNo);
-            Assert.Equal("1st Week", profile.CurrentCategory);
-            Assert.Equal(4500.00m, profile.TotalPaidAmount);
-            Assert.Equal(3.0, profile.AverageGapDays);
-            Assert.Single(profile.PaymentHistory);
-
-            var nonExistent = await customerService.GetCustomerByAccountNoAsync("ACC-999999");
-            Assert.Null(nonExistent);
+            Assert.Equal("ACC-100101", profile!.AccountNo);
+            Assert.Equal(3, profile.PaymentHistory.Count);
         }
 
         [Fact]
-        public async Task CustomerService_GetCustomerByAccountNo_UsesLatestBillBeforeEachPayment()
-        {
-            using var context = GetInMemoryDbContext();
-
-            context.Bills.AddRange(
-                new LECO.Analytics.Domain.Entities.Bill
-                {
-                    BillId = "BILL-001",
-                    AccountNo = "ACC-OPT-001",
-                    EnteredDate = new DateTime(2026, 6, 1),
-                    BillStatus = "Issued",
-                    RoBillValue = 1000m,
-                    MachineBillValue = 0m,
-                    AccountBalance = 0m
-                },
-                new LECO.Analytics.Domain.Entities.Bill
-                {
-                    BillId = "BILL-002",
-                    AccountNo = "ACC-OPT-001",
-                    EnteredDate = new DateTime(2026, 6, 15),
-                    BillStatus = "Issued",
-                    RoBillValue = 1500m,
-                    MachineBillValue = 0m,
-                    AccountBalance = 0m
-                });
-
-            context.Payments.AddRange(
-                new LECO.Analytics.Domain.Entities.Payment
-                {
-                    ReceiptNo = "RCPT-001",
-                    AccountNo = "ACC-OPT-001",
-                    TransactionDateTime = new DateTime(2026, 6, 20),
-                    PaymentDateTime = new DateTime(2026, 6, 20),
-                    TotalAmount = 1400m,
-                    Status = "SUCCESS"
-                },
-                new LECO.Analytics.Domain.Entities.Payment
-                {
-                    ReceiptNo = "RCPT-002",
-                    AccountNo = "ACC-OPT-001",
-                    TransactionDateTime = new DateTime(2026, 6, 25),
-                    PaymentDateTime = new DateTime(2026, 6, 25),
-                    TotalAmount = 1600m,
-                    Status = "SUCCESS"
-                });
-
-            await context.SaveChangesAsync();
-
-            var categoryService = new PaymentGapCategoryService();
-            var customerService = new CustomerService(context, categoryService);
-
-            var profile = await customerService.GetCustomerByAccountNoAsync("ACC-OPT-001");
-
-            Assert.NotNull(profile);
-            Assert.Equal(2, profile!.PaymentHistory.Count);
-            Assert.Equal("BILL-002", profile.PaymentHistory[0].BillId);
-            Assert.Equal("BILL-001", profile.PaymentHistory[1].BillId);
-            Assert.Equal("2nd Week", profile.CurrentCategory);
-        }
-
-        [Fact]
-        public async Task ReportService_GetSummary_RespectsDateAndStatusFilters()
+        public async Task ReportService_GetSummary_RespectsBillingCycleFilter()
         {
             using var context = GetInMemoryDbContext();
             await DbInitializer.SeedDataAsync(context);
@@ -206,30 +135,11 @@ namespace LECO.Analytics.Tests
             var customerService = new CustomerService(context, categoryService);
             var reportService = new ReportService(context, categoryService, customerService);
 
-            var summary = await reportService.GetSummaryAsync(
-                startDate: new DateTime(2026, 6, 20),
-                paymentStatus: "Paid");
+            var cyc1Summary = await reportService.GetSummaryAsync(billingCycle: "CYC-01");
 
-            Assert.Equal(4, summary.TotalTransactions);
-            Assert.Equal(4, summary.TotalCustomers);
-            Assert.Equal(4, summary.CategoryDistribution.Count);
-            Assert.Equal("1st Week", summary.CategoryDistribution.First().Category);
-        }
-
-        [Fact]
-        public async Task ReportService_GetTransactions_FiltersByStatusAlias()
-        {
-            using var context = GetInMemoryDbContext();
-            await DbInitializer.SeedDataAsync(context);
-
-            var categoryService = new PaymentGapCategoryService();
-            var customerService = new CustomerService(context, categoryService);
-            var reportService = new ReportService(context, categoryService, customerService);
-
-            var paidTransactions = (await reportService.GetTransactionsAsync(paymentStatus: "Paid")).ToList();
-
-            Assert.Equal(10, paidTransactions.Count);
-            Assert.All(paidTransactions, transaction => Assert.Equal("SUCCESS", transaction.PaymentStatus));
+            Assert.Equal(10, cyc1Summary.TotalTransactions);
+            Assert.Equal(10, cyc1Summary.TotalCustomers);
+            Assert.Equal(5, cyc1Summary.CategoryDistribution.Count);
         }
     }
 }

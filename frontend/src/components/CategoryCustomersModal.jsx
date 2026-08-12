@@ -55,6 +55,7 @@ const EmptyMessage = () => (
 const CategoryCustomersModal = ({
   open,
   category,
+  billingCycle,
   transactions = [],
   loading = false,
   error = null,
@@ -97,8 +98,15 @@ const CategoryCustomersModal = ({
               <div className="flex flex-wrap items-center gap-3">
                 <h2 className="text-lg font-bold text-slate-900 sm:text-2xl">Category Customers</h2>
                 <CategoryBadge category={category} size="md" />
+                {billingCycle && (
+                  <span className="rounded-xl border border-slate-300 bg-white px-3 py-1 text-xs font-semibold text-slate-700 shadow-sm">
+                    Cycle: {billingCycle}
+                  </span>
+                )}
               </div>
-              <p className="mt-1 text-sm text-slate-500">Transaction-level breakdown for the selected payment gap category.</p>
+              <p className="mt-1 text-sm text-slate-500">
+                Transaction-level breakdown for the selected payment gap category{billingCycle ? ` in ${billingCycle}` : ''}.
+              </p>
             </div>
 
             <button

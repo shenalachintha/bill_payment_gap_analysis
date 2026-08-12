@@ -20,6 +20,7 @@ namespace LECO.Analytics.API.Controllers
 {
     [ApiController]
     [Route("api/[controller]")]
+    [Route("api/reports")]
     [Authorize]
     public class ReportController : ControllerBase
     {
@@ -32,17 +33,17 @@ namespace LECO.Analytics.API.Controllers
 
         [HttpGet("summary")]
         [ProducesResponseType(typeof(ApiResponse<ReportSummaryDto>), 200)]
-        public async Task<IActionResult> GetSummary([FromQuery] DateTime? startDate = null, [FromQuery] DateTime? endDate = null, [FromQuery] string? category = null, [FromQuery] string? paymentStatus = null, [FromQuery] decimal? minAmount = null, [FromQuery] decimal? maxAmount = null)
+        public async Task<IActionResult> GetSummary([FromQuery] DateTime? startDate = null, [FromQuery] DateTime? endDate = null, [FromQuery] string? category = null, [FromQuery] string? paymentStatus = null, [FromQuery] decimal? minAmount = null, [FromQuery] decimal? maxAmount = null, [FromQuery] string? billingCycle = null)
         {
-            var summary = await _reportService.GetSummaryAsync(startDate, endDate, category, paymentStatus, minAmount, maxAmount);
+            var summary = await _reportService.GetSummaryAsync(startDate, endDate, category, paymentStatus, minAmount, maxAmount, billingCycle);
             return Ok(ApiResponse<ReportSummaryDto>.SuccessResponse(summary, "Report summary retrieved successfully"));
         }
 
         [HttpGet("transactions")]
         [ProducesResponseType(typeof(ApiResponse<IEnumerable<ReportTransactionDto>>), 200)]
-        public async Task<IActionResult> GetTransactions([FromQuery] DateTime? startDate = null, [FromQuery] DateTime? endDate = null, [FromQuery] string? category = null, [FromQuery] string? paymentStatus = null, [FromQuery] decimal? minAmount = null, [FromQuery] decimal? maxAmount = null)
+        public async Task<IActionResult> GetTransactions([FromQuery] DateTime? startDate = null, [FromQuery] DateTime? endDate = null, [FromQuery] string? category = null, [FromQuery] string? paymentStatus = null, [FromQuery] decimal? minAmount = null, [FromQuery] decimal? maxAmount = null, [FromQuery] string? billingCycle = null)
         {
-            var transactions = await _reportService.GetTransactionsAsync(startDate, endDate, category, paymentStatus, minAmount, maxAmount);
+            var transactions = await _reportService.GetTransactionsAsync(startDate, endDate, category, paymentStatus, minAmount, maxAmount, billingCycle);
             return Ok(ApiResponse<IEnumerable<ReportTransactionDto>>.SuccessResponse(transactions, "Report transactions retrieved successfully"));
         }
 
@@ -65,23 +66,24 @@ namespace LECO.Analytics.API.Controllers
         }
 
         [HttpGet("transactions/export")]
-        public async Task<IActionResult> ExportTransactions([FromQuery] string format = "csv", [FromQuery] DateTime? startDate = null, [FromQuery] DateTime? endDate = null, [FromQuery] string? category = null, [FromQuery] string? paymentStatus = null, [FromQuery] decimal? minAmount = null, [FromQuery] decimal? maxAmount = null)
+        public async Task<IActionResult> ExportTransactions([FromQuery] string format = "csv", [FromQuery] DateTime? startDate = null, [FromQuery] DateTime? endDate = null, [FromQuery] string? category = null, [FromQuery] string? paymentStatus = null, [FromQuery] decimal? minAmount = null, [FromQuery] decimal? maxAmount = null, [FromQuery] string? billingCycle = null)
         {
-            var transactions = (await _reportService.GetTransactionsAsync(startDate, endDate, category, paymentStatus, minAmount, maxAmount)).ToList();
-            return CreateExportResult(format, "transactions", transactions, (ReportSummaryDto?)null);
+            var transactions = (await _reportService.GetTransactionsAsync(startDate, endDate, category, paymentStatus, minAmount, maxAmount, billingCycle)).ToList();
+            var summary = await _reportService.GetSummaryAsync(startDate, endDate, category, paymentStatus, minAmount, maxAmount, billingCycle);
+            return CreateExportResult(format, "transactions", transactions, summary, billingCycle);
         }
 
         [HttpGet("summary/export")]
-        public async Task<IActionResult> ExportSummary([FromQuery] string format = "csv", [FromQuery] DateTime? startDate = null, [FromQuery] DateTime? endDate = null, [FromQuery] string? category = null, [FromQuery] string? paymentStatus = null, [FromQuery] decimal? minAmount = null, [FromQuery] decimal? maxAmount = null)
+        public async Task<IActionResult> ExportSummary([FromQuery] string format = "csv", [FromQuery] DateTime? startDate = null, [FromQuery] DateTime? endDate = null, [FromQuery] string? category = null, [FromQuery] string? paymentStatus = null, [FromQuery] decimal? minAmount = null, [FromQuery] decimal? maxAmount = null, [FromQuery] string? billingCycle = null)
         {
-            var summary = await _reportService.GetSummaryAsync(startDate, endDate, category, paymentStatus, minAmount, maxAmount);
+            var summary = await _reportService.GetSummaryAsync(startDate, endDate, category, paymentStatus, minAmount, maxAmount, billingCycle);
             var exportDate = DateTime.UtcNow.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture);
             var normalized = format.Trim().ToLowerInvariant();
 
             return normalized switch
             {
                 "excel" or "xlsx" => ExportSummaryExcel("summary", exportDate, summary),
-                "pdf" => ExportSummaryPdf("summary", exportDate, summary),
+                "pdf" => ExportSummaryPdf("summary", exportDate, summary, billingCycle),
                 _ => ExportSummaryCsv("summary", exportDate, summary)
             };
         }
@@ -108,10 +110,10 @@ namespace LECO.Analytics.API.Controllers
                 PaymentAmount = x.PaymentAmount,
                 BillStatus = x.BillStatus,
                 PaymentStatus = x.PaymentStatus
-            }).ToList(), customer);
+            }).ToList(), (ReportSummaryDto?)null, null);
         }
 
-        private IActionResult CreateExportResult(string format, string baseName, IEnumerable<ReportTransactionDto> transactions, ReportSummaryDto? summary)
+        private IActionResult CreateExportResult(string format, string baseName, IEnumerable<ReportTransactionDto> transactions, ReportSummaryDto? summary, string? billingCycle = null)
         {
             var normalized = format.Trim().ToLowerInvariant();
             var exportDate = DateTime.UtcNow.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture);
@@ -119,37 +121,8 @@ namespace LECO.Analytics.API.Controllers
             return normalized switch
             {
                 "excel" or "xlsx" => ExportExcel(baseName, exportDate, transactions.ToList(), summary),
-                "pdf" => ExportPdf(baseName, exportDate, transactions.ToList(), summary),
+                "pdf" => ExportPdf(baseName, exportDate, transactions.ToList(), summary, billingCycle),
                 _ => ExportCsv(baseName, exportDate, transactions.ToList(), summary)
-            };
-        }
-
-        private IActionResult CreateExportResult(string format, string baseName, IEnumerable<WeeklySummaryDto> categoryDistribution, ReportSummaryDto summary)
-        {
-            var rows = categoryDistribution.Select(item => new ReportTransactionDto
-            {
-                AccountNo = item.Category,
-                Category = item.Category,
-                PaymentAmount = item.TotalRevenue,
-                GapDays = (int)Math.Round(item.AverageGapDays, 0),
-                BillAmount = 0,
-                PaymentStatus = string.Empty,
-                BillStatus = string.Empty
-            }).ToList();
-
-            return CreateExportResult(format, baseName, rows, summary);
-        }
-
-        private IActionResult CreateExportResult(string format, string baseName, List<ReportTransactionDto> transactions, CustomerProfileDto customer)
-        {
-            var normalized = format.Trim().ToLowerInvariant();
-            var exportDate = DateTime.UtcNow.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture);
-
-            return normalized switch
-            {
-                "excel" or "xlsx" => ExportCustomerExcel(baseName, exportDate, customer, transactions),
-                "pdf" => ExportCustomerPdf(baseName, exportDate, customer, transactions),
-                _ => ExportCustomerCsv(baseName, exportDate, customer, transactions)
             };
         }
 
@@ -197,7 +170,6 @@ namespace LECO.Analytics.API.Controllers
 
             var worksheet = package.Workbook.Worksheets.Add("Transactions");
             var headers = new[] { "Bill ID", "Receipt No", "Account No", "Bill Date", "Payment Date", "Gap Days", "Category", "Bill Amount", "Payment Amount", "Bill Status", "Payment Status" };
-
             for (var index = 0; index < headers.Length; index++)
             {
                 worksheet.Cells[1, index + 1].Value = headers[index];
@@ -224,34 +196,30 @@ namespace LECO.Analytics.API.Controllers
                 worksheet.Cells[excelRow, 11].Value = row.PaymentStatus;
             }
 
-            worksheet.Cells[worksheet.Dimension.Address].AutoFitColumns();
-            worksheet.Cells[1, 1, 1, headers.Length].AutoFilter = true;
-
             if (summary != null)
             {
                 var summarySheet = package.Workbook.Worksheets.Add("Summary");
-                summarySheet.Cells[1, 1].Value = "Generated At";
-                summarySheet.Cells[1, 2].Value = summary.GeneratedAt.ToString("u");
-                summarySheet.Cells[2, 1].Value = "Total Customers";
-                summarySheet.Cells[2, 2].Value = summary.TotalCustomers;
-                summarySheet.Cells[3, 1].Value = "Total Transactions";
-                summarySheet.Cells[3, 2].Value = summary.TotalTransactions;
-                summarySheet.Cells[4, 1].Value = "Total Revenue";
-                summarySheet.Cells[4, 2].Value = summary.TotalRevenue;
-                summarySheet.Cells[5, 1].Value = "Average Payment Gap";
-                summarySheet.Cells[5, 2].Value = summary.AveragePaymentGap;
-                summarySheet.Cells[6, 1].Value = "Late Payment Percentage";
-                summarySheet.Cells[6, 2].Value = summary.LatePaymentPercentage;
-                summarySheet.Cells[8, 1].Value = "Category";
-                summarySheet.Cells[8, 2].Value = "Customers";
-                summarySheet.Cells[8, 3].Value = "Percentage";
-                summarySheet.Cells[8, 4].Value = "Revenue";
-                summarySheet.Cells[8, 5].Value = "Average Gap Days";
+                summarySheet.Cells[1, 1].Value = "Total Customers";
+                summarySheet.Cells[1, 2].Value = summary.TotalCustomers;
+                summarySheet.Cells[2, 1].Value = "Total Transactions";
+                summarySheet.Cells[2, 2].Value = summary.TotalTransactions;
+                summarySheet.Cells[3, 1].Value = "Total Revenue";
+                summarySheet.Cells[3, 2].Value = summary.TotalRevenue;
+                summarySheet.Cells[4, 1].Value = "Average Gap Days";
+                summarySheet.Cells[4, 2].Value = summary.AveragePaymentGap;
+                summarySheet.Cells[5, 1].Value = "Late Payment %";
+                summarySheet.Cells[5, 2].Value = summary.LatePaymentPercentage;
+
+                summarySheet.Cells[7, 1].Value = "Category";
+                summarySheet.Cells[7, 2].Value = "Customer Count";
+                summarySheet.Cells[7, 3].Value = "Percentage";
+                summarySheet.Cells[7, 4].Value = "Total Revenue";
+                summarySheet.Cells[7, 5].Value = "Average Gap Days";
 
                 for (var index = 0; index < summary.CategoryDistribution.Count; index++)
                 {
                     var item = summary.CategoryDistribution[index];
-                    var excelRow = index + 9;
+                    var excelRow = index + 8;
                     summarySheet.Cells[excelRow, 1].Value = item.Category;
                     summarySheet.Cells[excelRow, 2].Value = item.CustomerCount;
                     summarySheet.Cells[excelRow, 3].Value = item.Percentage;
@@ -262,247 +230,164 @@ namespace LECO.Analytics.API.Controllers
                 summarySheet.Cells[summarySheet.Dimension.Address].AutoFitColumns();
             }
 
+            worksheet.Cells[worksheet.Dimension.Address].AutoFitColumns();
             return File(package.GetAsByteArray(), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", $"{baseName}-{exportDate}.xlsx");
         }
 
-        private IActionResult ExportPdf(string baseName, string exportDate, List<ReportTransactionDto> rows, ReportSummaryDto? summary)
+        private IActionResult ExportPdf(string baseName, string exportDate, List<ReportTransactionDto> rows, ReportSummaryDto? summary, string? billingCycle = null)
         {
             QuestPDF.Settings.License = LicenseType.Community;
+            var cycleLabel = string.IsNullOrWhiteSpace(billingCycle) ? "CYC-01 (June 2026)" : billingCycle;
 
             var document = Document.Create(container =>
             {
                 container.Page(page =>
                 {
                     page.Size(PageSizes.A4.Landscape());
-                    page.Margin(20);
-                    page.DefaultTextStyle(x => x.FontSize(9));
+                    page.Margin(18);
+                    page.DefaultTextStyle(x => x.FontSize(8.5f).FontFamily("Helvetica"));
 
                     page.Header().Column(column =>
                     {
-                        column.Item().Text($"LECO {baseName.ToUpperInvariant()} Report").SemiBold().FontSize(18).FontColor(Colors.Blue.Darken3);
-                        column.Item().Text($"Generated {DateTime.UtcNow:u}").FontSize(9).FontColor(Colors.Grey.Darken1);
+                        column.Item().Background("#0F172A").Padding(12).Row(row =>
+                        {
+                            row.RelativeItem().Column(col =>
+                            {
+                                col.Item().Text("LECO BILL PAYMENT GAP ANALYTICS REPORT").Bold().FontSize(16).FontColor(Colors.White);
+                                col.Item().Text("Lanka Electricity Company (Private) Limited — Transaction Audit & Analytics").FontSize(9).FontColor(Colors.Grey.Lighten2);
+                            });
+
+                            row.ConstantItem(180).Column(col =>
+                            {
+                                col.Item().AlignRight().Text($"CYCLE: {cycleLabel}").Bold().FontSize(11).FontColor(Colors.Cyan.Lighten2);
+                                col.Item().AlignRight().Text($"Export Date: {DateTime.UtcNow:yyyy-MM-dd HH:mm} UTC").FontSize(8).FontColor(Colors.Grey.Lighten1);
+                            });
+                        });
                     });
 
                     page.Content().Column(column =>
                     {
                         if (summary != null)
                         {
-                            column.Item().PaddingVertical(8).Table(table =>
+                            column.Item().PaddingTop(10).Text($"EXECUTIVE OVERVIEW ({cycleLabel})").Bold().FontSize(11).FontColor("#0F172A");
+
+                            column.Item().PaddingTop(4).Table(table =>
                             {
-                                table.ColumnsDefinition(columns =>
+                                table.ColumnsDefinition(cols =>
                                 {
-                                    columns.RelativeColumn();
-                                    columns.RelativeColumn();
-                                    columns.RelativeColumn();
-                                    columns.RelativeColumn();
+                                    cols.RelativeColumn();
+                                    cols.RelativeColumn();
+                                    cols.RelativeColumn();
+                                    cols.RelativeColumn();
+                                    cols.RelativeColumn();
                                 });
 
                                 table.Header(header =>
                                 {
-                                    header.Cell().Element(CellStyle).Text("Total Customers");
-                                    header.Cell().Element(CellStyle).Text("Total Revenue");
-                                    header.Cell().Element(CellStyle).Text("Average Gap");
-                                    header.Cell().Element(CellStyle).Text("Late Payment %");
+                                    header.Cell().Element(TableHeaderStyle).Text("Total Customers");
+                                    header.Cell().Element(TableHeaderStyle).Text("Total Bills");
+                                    header.Cell().Element(TableHeaderStyle).Text("Total Revenue (LKR)");
+                                    header.Cell().Element(TableHeaderStyle).Text("Avg Gap (Days)");
+                                    header.Cell().Element(TableHeaderStyle).Text("Late Payment %");
                                 });
 
-                                table.Cell().Element(ValueStyle).Text(summary.TotalCustomers.ToString());
-                                table.Cell().Element(ValueStyle).Text(summary.TotalRevenue.ToString("N2"));
-                                table.Cell().Element(ValueStyle).Text(summary.AveragePaymentGap.ToString("N2"));
-                                table.Cell().Element(ValueStyle).Text(summary.LatePaymentPercentage.ToString("N2"));
+                                table.Cell().Element(TableCellStyle).Text(summary.TotalCustomers.ToString()).Bold();
+                                table.Cell().Element(TableCellStyle).Text(summary.TotalTransactions.ToString()).Bold();
+                                table.Cell().Element(TableCellStyle).Text($"Rs. {summary.TotalRevenue:N2}").Bold();
+                                table.Cell().Element(TableCellStyle).Text($"{summary.AveragePaymentGap:N1} days").Bold();
+                                table.Cell().Element(TableCellStyle).Text($"{summary.LatePaymentPercentage:N1}%").Bold();
+                            });
+
+                            // --- 3 Visual Chart Breakdowns in PDF ---
+                            column.Item().PaddingTop(12).Text("VISUAL ANALYTICS BREAKDOWN (3 CHARTS)").Bold().FontSize(11).FontColor("#0F172A");
+
+                            column.Item().PaddingTop(4).Table(table =>
+                            {
+                                table.ColumnsDefinition(cols =>
+                                {
+                                    cols.ConstantColumn(90);
+                                    cols.RelativeColumn(1.2f); // Chart 1: Volume
+                                    cols.RelativeColumn(1.5f); // Chart 2: Revenue
+                                    cols.RelativeColumn(1.3f); // Chart 3: Efficiency & Gap
+                                });
+
+                                table.Header(header =>
+                                {
+                                    header.Cell().Element(TableHeaderStyle).Text("Category");
+                                    header.Cell().Element(TableHeaderStyle).Text("Chart 1: Customer Volume");
+                                    header.Cell().Element(TableHeaderStyle).Text("Chart 2: Revenue Share");
+                                    header.Cell().Element(TableHeaderStyle).Text("Chart 3: Efficiency & Gap");
+                                });
+
+                                foreach (var cat in summary.CategoryDistribution)
+                                {
+                                    var color = GetCategoryHexColor(cat.Category);
+                                    var efficiency = GetCategoryEfficiencyLabel(cat.Category);
+
+                                    table.Cell().Element(TableCellStyle).Text(cat.Category).Bold().FontColor(color);
+                                    table.Cell().Element(TableCellStyle).Text($"{cat.CustomerCount} cust ({cat.Percentage:N1}%)");
+                                    table.Cell().Element(TableCellStyle).Text($"Rs. {cat.TotalRevenue:N2} ({cat.Percentage:N1}%)");
+                                    table.Cell().Element(TableCellStyle).Text($"{cat.AverageGapDays:N1} days · {efficiency}");
+                                }
                             });
                         }
 
-                        column.Item().PaddingTop(8).Text("Transactions").SemiBold().FontSize(12);
+                        column.Item().PaddingTop(14).Text("DETAILED TRANSACTIONS AUDIT LOG").Bold().FontSize(11).FontColor("#0F172A");
 
-                        column.Item().Table(table =>
+                        column.Item().PaddingTop(4).Table(table =>
                         {
-                            table.ColumnsDefinition(columns =>
+                            table.ColumnsDefinition(cols =>
                             {
-                                columns.ConstantColumn(60);
-                                columns.ConstantColumn(70);
-                                columns.RelativeColumn(1.5f);
-                                columns.ConstantColumn(70);
-                                columns.ConstantColumn(70);
-                                columns.ConstantColumn(50);
-                                columns.RelativeColumn();
-                                columns.ConstantColumn(70);
-                                columns.ConstantColumn(70);
+                                cols.ConstantColumn(85);
+                                cols.ConstantColumn(85);
+                                cols.ConstantColumn(95);
+                                cols.ConstantColumn(70);
+                                cols.ConstantColumn(70);
+                                cols.ConstantColumn(45);
+                                cols.RelativeColumn();
+                                cols.ConstantColumn(75);
+                                cols.ConstantColumn(75);
                             });
 
                             table.Header(header =>
                             {
                                 header.Cell().Element(TableHeaderStyle).Text("Bill ID");
-                                header.Cell().Element(TableHeaderStyle).Text("Receipt");
-                                header.Cell().Element(TableHeaderStyle).Text("Account");
+                                header.Cell().Element(TableHeaderStyle).Text("Receipt No");
+                                header.Cell().Element(TableHeaderStyle).Text("Account No");
                                 header.Cell().Element(TableHeaderStyle).Text("Bill Date");
                                 header.Cell().Element(TableHeaderStyle).Text("Pay Date");
                                 header.Cell().Element(TableHeaderStyle).Text("Gap");
                                 header.Cell().Element(TableHeaderStyle).Text("Category");
-                                header.Cell().Element(TableHeaderStyle).Text("Bill Amt");
-                                header.Cell().Element(TableHeaderStyle).Text("Pay Amt");
+                                header.Cell().Element(TableHeaderStyle).Text("Bill Value");
+                                header.Cell().Element(TableHeaderStyle).Text("Paid Value");
                             });
 
                             foreach (var row in rows)
                             {
+                                var catColor = GetCategoryHexColor(row.Category);
+
                                 table.Cell().Element(TableCellStyle).Text(row.BillId);
                                 table.Cell().Element(TableCellStyle).Text(row.ReceiptNo);
-                                table.Cell().Element(TableCellStyle).Text(row.AccountNo);
+                                table.Cell().Element(TableCellStyle).Text(row.AccountNo).Bold();
                                 table.Cell().Element(TableCellStyle).Text(row.BillDate.ToString("yyyy-MM-dd"));
                                 table.Cell().Element(TableCellStyle).Text(row.PaymentDate.ToString("yyyy-MM-dd"));
-                                table.Cell().Element(TableCellStyle).Text($"{row.GapDays}");
-                                table.Cell().Element(TableCellStyle).Text(row.Category);
-                                table.Cell().Element(TableCellStyle).Text(row.BillAmount.ToString("N2"));
-                                table.Cell().Element(TableCellStyle).Text(row.PaymentAmount.ToString("N2"));
+                                table.Cell().Element(TableCellStyle).Text($"{row.GapDays} d");
+                                table.Cell().Element(TableCellStyle).Text(row.Category).FontColor(catColor).Bold();
+                                table.Cell().Element(TableCellStyle).Text($"Rs. {row.BillAmount:N2}");
+                                table.Cell().Element(TableCellStyle).Text($"Rs. {row.PaymentAmount:N2}").Bold();
                             }
                         });
                     });
 
-                    page.Footer().AlignCenter().Text(text =>
+                    page.Footer().PaddingTop(8).Row(row =>
                     {
-                        text.Span("Page ");
-                        text.CurrentPageNumber();
-                        text.Span(" of ");
-                        text.TotalPages();
-                    });
-                });
-            });
-
-            return File(document.GeneratePdf(), "application/pdf", $"{baseName}-{exportDate}.pdf");
-        }
-
-        private IActionResult ExportCustomerCsv(string baseName, string exportDate, CustomerProfileDto customer, List<ReportTransactionDto> rows)
-        {
-            var csv = new StringBuilder();
-            csv.AppendLine($"Customer,{EscapeCsv(customer.AccountNo)}");
-            csv.AppendLine($"Current Category,{EscapeCsv(customer.CurrentCategory)}");
-            csv.AppendLine($"Average Gap Days,{customer.AverageGapDays.ToString(CultureInfo.InvariantCulture)}");
-            csv.AppendLine($"Total Paid Amount,{customer.TotalPaidAmount.ToString(CultureInfo.InvariantCulture)}");
-            csv.AppendLine();
-            csv.AppendLine("Bill ID,Receipt No,Account No,Bill Date,Payment Date,Gap Days,Category,Bill Amount,Payment Amount,Bill Status,Payment Status");
-
-            foreach (var row in rows)
-            {
-                csv.AppendLine(string.Join(",", new[]
-                {
-                    EscapeCsv(row.BillId),
-                    EscapeCsv(row.ReceiptNo),
-                    EscapeCsv(row.AccountNo),
-                    EscapeCsv(row.BillDate.ToString("yyyy-MM-dd")),
-                    EscapeCsv(row.PaymentDate.ToString("yyyy-MM-dd")),
-                    row.GapDays.ToString(CultureInfo.InvariantCulture),
-                    EscapeCsv(row.Category),
-                    row.BillAmount.ToString(CultureInfo.InvariantCulture),
-                    row.PaymentAmount.ToString(CultureInfo.InvariantCulture),
-                    EscapeCsv(row.BillStatus),
-                    EscapeCsv(row.PaymentStatus)
-                }));
-            }
-
-            return File(Encoding.UTF8.GetBytes(csv.ToString()), "text/csv", $"{baseName}-{exportDate}.csv");
-        }
-
-        private IActionResult ExportCustomerExcel(string baseName, string exportDate, CustomerProfileDto customer, List<ReportTransactionDto> rows)
-        {
-            ExcelPackage.LicenseContext = LicenseContext.NonCommercial;
-            using var package = new ExcelPackage();
-
-            var worksheet = package.Workbook.Worksheets.Add("Customer");
-            worksheet.Cells[1, 1].Value = "Account No";
-            worksheet.Cells[1, 2].Value = customer.AccountNo;
-            worksheet.Cells[2, 1].Value = "Current Category";
-            worksheet.Cells[2, 2].Value = customer.CurrentCategory;
-            worksheet.Cells[3, 1].Value = "Average Gap Days";
-            worksheet.Cells[3, 2].Value = customer.AverageGapDays;
-            worksheet.Cells[4, 1].Value = "Total Paid Amount";
-            worksheet.Cells[4, 2].Value = customer.TotalPaidAmount;
-
-            var headers = new[] { "Bill ID", "Receipt No", "Account No", "Bill Date", "Payment Date", "Gap Days", "Category", "Bill Amount", "Payment Amount", "Bill Status", "Payment Status" };
-            for (var index = 0; index < headers.Length; index++)
-            {
-                worksheet.Cells[6, index + 1].Value = headers[index];
-                worksheet.Cells[6, index + 1].Style.Font.Bold = true;
-            }
-
-            for (var rowIndex = 0; rowIndex < rows.Count; rowIndex++)
-            {
-                var row = rows[rowIndex];
-                var excelRow = rowIndex + 7;
-                worksheet.Cells[excelRow, 1].Value = row.BillId;
-                worksheet.Cells[excelRow, 2].Value = row.ReceiptNo;
-                worksheet.Cells[excelRow, 3].Value = row.AccountNo;
-                worksheet.Cells[excelRow, 4].Value = row.BillDate.ToString("yyyy-MM-dd");
-                worksheet.Cells[excelRow, 5].Value = row.PaymentDate.ToString("yyyy-MM-dd");
-                worksheet.Cells[excelRow, 6].Value = row.GapDays;
-                worksheet.Cells[excelRow, 7].Value = row.Category;
-                worksheet.Cells[excelRow, 8].Value = row.BillAmount;
-                worksheet.Cells[excelRow, 9].Value = row.PaymentAmount;
-                worksheet.Cells[excelRow, 10].Value = row.BillStatus;
-                worksheet.Cells[excelRow, 11].Value = row.PaymentStatus;
-            }
-
-            worksheet.Cells[worksheet.Dimension.Address].AutoFitColumns();
-            return File(package.GetAsByteArray(), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", $"{baseName}-{exportDate}.xlsx");
-        }
-
-        private IActionResult ExportCustomerPdf(string baseName, string exportDate, CustomerProfileDto customer, List<ReportTransactionDto> rows)
-        {
-            QuestPDF.Settings.License = LicenseType.Community;
-
-            var document = Document.Create(container =>
-            {
-                container.Page(page =>
-                {
-                    page.Size(PageSizes.A4.Landscape());
-                    page.Margin(20);
-                    page.DefaultTextStyle(x => x.FontSize(9));
-
-                    page.Header().Text($"Customer Report - {customer.AccountNo}").SemiBold().FontSize(18);
-
-                    page.Content().Column(column =>
-                    {
-                        column.Item().Text($"Current Category: {customer.CurrentCategory}");
-                        column.Item().Text($"Average Gap Days: {customer.AverageGapDays:N2}");
-                        column.Item().Text($"Total Paid Amount: {customer.TotalPaidAmount:N2}");
-                        column.Item().PaddingTop(8).Table(table =>
+                        row.RelativeItem().Text("LECO Enterprise Analytics System · Confidential").FontSize(8).FontColor(Colors.Grey.Medium);
+                        row.RelativeItem().AlignRight().Text(text =>
                         {
-                            table.ColumnsDefinition(columns =>
-                            {
-                                columns.ConstantColumn(70);
-                                columns.ConstantColumn(70);
-                                columns.ConstantColumn(70);
-                                columns.ConstantColumn(70);
-                                columns.ConstantColumn(70);
-                                columns.ConstantColumn(50);
-                                columns.RelativeColumn();
-                                columns.ConstantColumn(70);
-                                columns.ConstantColumn(70);
-                            });
-
-                            table.Header(header =>
-                            {
-                                header.Cell().Element(TableHeaderStyle).Text("Bill ID");
-                                header.Cell().Element(TableHeaderStyle).Text("Receipt");
-                                header.Cell().Element(TableHeaderStyle).Text("Account");
-                                header.Cell().Element(TableHeaderStyle).Text("Bill Date");
-                                header.Cell().Element(TableHeaderStyle).Text("Pay Date");
-                                header.Cell().Element(TableHeaderStyle).Text("Gap");
-                                header.Cell().Element(TableHeaderStyle).Text("Category");
-                                header.Cell().Element(TableHeaderStyle).Text("Bill Amt");
-                                header.Cell().Element(TableHeaderStyle).Text("Pay Amt");
-                            });
-
-                            foreach (var row in rows)
-                            {
-                                table.Cell().Element(TableCellStyle).Text(row.BillId);
-                                table.Cell().Element(TableCellStyle).Text(row.ReceiptNo);
-                                table.Cell().Element(TableCellStyle).Text(row.AccountNo);
-                                table.Cell().Element(TableCellStyle).Text(row.BillDate.ToString("yyyy-MM-dd"));
-                                table.Cell().Element(TableCellStyle).Text(row.PaymentDate.ToString("yyyy-MM-dd"));
-                                table.Cell().Element(TableCellStyle).Text(row.GapDays.ToString(CultureInfo.InvariantCulture));
-                                table.Cell().Element(TableCellStyle).Text(row.Category);
-                                table.Cell().Element(TableCellStyle).Text(row.BillAmount.ToString("N2"));
-                                table.Cell().Element(TableCellStyle).Text(row.PaymentAmount.ToString("N2"));
-                            }
+                            text.Span("Page ").FontSize(8).FontColor(Colors.Grey.Medium);
+                            text.CurrentPageNumber().FontSize(8).FontColor(Colors.Grey.Medium);
+                            text.Span(" of ").FontSize(8).FontColor(Colors.Grey.Medium);
+                            text.TotalPages().FontSize(8).FontColor(Colors.Grey.Medium);
                         });
                     });
                 });
@@ -593,9 +478,10 @@ namespace LECO.Analytics.API.Controllers
             return File(package.GetAsByteArray(), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", $"{baseName}-{exportDate}.xlsx");
         }
 
-        private IActionResult ExportSummaryPdf(string baseName, string exportDate, ReportSummaryDto summary)
+        private IActionResult ExportSummaryPdf(string baseName, string exportDate, ReportSummaryDto summary, string? billingCycle = null)
         {
             QuestPDF.Settings.License = LicenseType.Community;
+            var cycleLabel = string.IsNullOrWhiteSpace(billingCycle) ? "CYC-01 (June 2026)" : billingCycle;
 
             var document = Document.Create(container =>
             {
@@ -603,72 +489,131 @@ namespace LECO.Analytics.API.Controllers
                 {
                     page.Size(PageSizes.A4.Landscape());
                     page.Margin(20);
-                    page.DefaultTextStyle(x => x.FontSize(9));
+                    page.DefaultTextStyle(x => x.FontSize(9).FontFamily("Helvetica"));
 
-                    page.Header().Text("LECO Summary Report").SemiBold().FontSize(18);
+                    page.Header().Column(column =>
+                    {
+                        column.Item().Background("#0F172A").Padding(12).Row(row =>
+                        {
+                            row.RelativeItem().Column(col =>
+                            {
+                                col.Item().Text("LECO BILL PAYMENT GAP ANALYTICS REPORT").Bold().FontSize(16).FontColor(Colors.White);
+                                col.Item().Text("Lanka Electricity Company (Private) Limited — Executive Management Summary").FontSize(9).FontColor(Colors.Grey.Lighten2);
+                            });
+
+                            row.ConstantItem(180).Column(col =>
+                            {
+                                col.Item().AlignRight().Text($"CYCLE: {cycleLabel}").Bold().FontSize(11).FontColor(Colors.Cyan.Lighten2);
+                                col.Item().AlignRight().Text($"Export Date: {DateTime.UtcNow:yyyy-MM-dd HH:mm} UTC").FontSize(8).FontColor(Colors.Grey.Lighten1);
+                            });
+                        });
+                    });
 
                     page.Content().Column(column =>
                     {
-                        column.Item().Table(table =>
+                        column.Item().PaddingTop(10).Text($"EXECUTIVE OVERVIEW ({cycleLabel})").Bold().FontSize(12).FontColor("#0F172A");
+
+                        column.Item().PaddingTop(6).Table(table =>
                         {
-                            table.ColumnsDefinition(columns =>
+                            table.ColumnsDefinition(cols =>
                             {
-                                columns.RelativeColumn();
-                                columns.RelativeColumn();
-                                columns.RelativeColumn();
-                                columns.RelativeColumn();
+                                cols.RelativeColumn();
+                                cols.RelativeColumn();
+                                cols.RelativeColumn();
+                                cols.RelativeColumn();
+                                cols.RelativeColumn();
                             });
 
                             table.Header(header =>
                             {
                                 header.Cell().Element(TableHeaderStyle).Text("Total Customers");
-                                header.Cell().Element(TableHeaderStyle).Text("Total Revenue");
-                                header.Cell().Element(TableHeaderStyle).Text("Average Gap");
-                                header.Cell().Element(TableHeaderStyle).Text("Late Payment %");
+                                header.Cell().Element(TableHeaderStyle).Text("Total Transactions");
+                                header.Cell().Element(TableHeaderStyle).Text("Total Revenue (LKR)");
+                                header.Cell().Element(TableHeaderStyle).Text("Avg Payment Gap");
+                                header.Cell().Element(TableHeaderStyle).Text("Late Payment Rate");
                             });
 
-                            table.Cell().Element(ValueStyle).Text(summary.TotalCustomers.ToString());
-                            table.Cell().Element(ValueStyle).Text(summary.TotalRevenue.ToString("N2"));
-                            table.Cell().Element(ValueStyle).Text(summary.AveragePaymentGap.ToString("N2"));
-                            table.Cell().Element(ValueStyle).Text(summary.LatePaymentPercentage.ToString("N2"));
+                            table.Cell().Element(TableCellStyle).Text(summary.TotalCustomers.ToString()).Bold();
+                            table.Cell().Element(TableCellStyle).Text(summary.TotalTransactions.ToString()).Bold();
+                            table.Cell().Element(TableCellStyle).Text($"Rs. {summary.TotalRevenue:N2}").Bold();
+                            table.Cell().Element(TableCellStyle).Text($"{summary.AveragePaymentGap:N1} days").Bold();
+                            table.Cell().Element(TableCellStyle).Text($"{summary.LatePaymentPercentage:N1}%").Bold();
                         });
 
-                        column.Item().PaddingTop(10).Text("Category Distribution").SemiBold().FontSize(12);
+                        column.Item().PaddingTop(14).Text("VISUAL ANALYTICS BREAKDOWN (3 CHARTS)").Bold().FontSize(12).FontColor("#0F172A");
 
-                        column.Item().Table(table =>
+                        column.Item().PaddingTop(6).Table(table =>
                         {
-                            table.ColumnsDefinition(columns =>
+                            table.ColumnsDefinition(cols =>
                             {
-                                columns.RelativeColumn();
-                                columns.ConstantColumn(80);
-                                columns.ConstantColumn(80);
-                                columns.ConstantColumn(90);
-                                columns.ConstantColumn(90);
+                                cols.ConstantColumn(110);
+                                cols.RelativeColumn(1.2f); // Chart 1: Customer Volume
+                                cols.RelativeColumn(1.5f); // Chart 2: Revenue Share
+                                cols.RelativeColumn(1.3f); // Chart 3: Gap Efficiency
                             });
 
                             table.Header(header =>
                             {
-                                header.Cell().Element(TableHeaderStyle).Text("Category");
-                                header.Cell().Element(TableHeaderStyle).Text("Customers");
-                                header.Cell().Element(TableHeaderStyle).Text("Percent");
-                                header.Cell().Element(TableHeaderStyle).Text("Revenue");
-                                header.Cell().Element(TableHeaderStyle).Text("Avg Gap");
+                                header.Cell().Element(TableHeaderStyle).Text("Payment Category");
+                                header.Cell().Element(TableHeaderStyle).Text("Chart 1: Customer Volume");
+                                header.Cell().Element(TableHeaderStyle).Text("Chart 2: Revenue Share Mix");
+                                header.Cell().Element(TableHeaderStyle).Text("Chart 3: Gap Efficiency");
                             });
 
                             foreach (var item in summary.CategoryDistribution)
                             {
-                                table.Cell().Element(TableCellStyle).Text(item.Category);
-                                table.Cell().Element(TableCellStyle).Text(item.CustomerCount.ToString());
-                                table.Cell().Element(TableCellStyle).Text(item.Percentage.ToString("N2"));
-                                table.Cell().Element(TableCellStyle).Text(item.TotalRevenue.ToString("N2"));
-                                table.Cell().Element(TableCellStyle).Text(item.AverageGapDays.ToString("N2"));
+                                var color = GetCategoryHexColor(item.Category);
+                                var efficiency = GetCategoryEfficiencyLabel(item.Category);
+
+                                table.Cell().Element(TableCellStyle).Text(item.Category).Bold().FontColor(color);
+                                table.Cell().Element(TableCellStyle).Text($"{item.CustomerCount} customers ({item.Percentage:N1}%)");
+                                table.Cell().Element(TableCellStyle).Text($"Rs. {item.TotalRevenue:N2} ({item.Percentage:N1}%)");
+                                table.Cell().Element(TableCellStyle).Text($"{item.AverageGapDays:N1} days · {efficiency}");
                             }
+                        });
+                    });
+
+                    page.Footer().PaddingTop(8).Row(row =>
+                    {
+                        row.RelativeItem().Text("LECO Enterprise Analytics System · Confidential").FontSize(8).FontColor(Colors.Grey.Medium);
+                        row.RelativeItem().AlignRight().Text(text =>
+                        {
+                            text.Span("Page ").FontSize(8).FontColor(Colors.Grey.Medium);
+                            text.CurrentPageNumber().FontSize(8).FontColor(Colors.Grey.Medium);
+                            text.Span(" of ").FontSize(8).FontColor(Colors.Grey.Medium);
+                            text.TotalPages().FontSize(8).FontColor(Colors.Grey.Medium);
                         });
                     });
                 });
             });
 
             return File(document.GeneratePdf(), "application/pdf", $"{baseName}-{exportDate}.pdf");
+        }
+
+        private static string GetCategoryHexColor(string category)
+        {
+            return category?.Trim().ToLowerInvariant() switch
+            {
+                "1st week" => "#10B981", // Emerald
+                "2nd week" => "#2563EB", // Blue
+                "3rd week" => "#D97706", // Amber
+                "4th week" => "#EA580C", // Orange
+                "late"     => "#E11D48", // Rose
+                _          => "#475569"  // Slate
+            };
+        }
+
+        private static string GetCategoryEfficiencyLabel(string category)
+        {
+            return category?.Trim().ToLowerInvariant() switch
+            {
+                "1st week" => "Optimal (0-7d)",
+                "2nd week" => "Good (8-14d)",
+                "3rd week" => "Moderate (15-21d)",
+                "4th week" => "Attention (22-28d)",
+                "late"     => "High Risk (>28d)",
+                _          => "Standard"
+            };
         }
 
         private static string EscapeCsv(string value)
@@ -681,25 +626,15 @@ namespace LECO.Analytics.API.Controllers
         private static IContainer TableHeaderStyle(IContainer container)
         {
             return container
-                .Background(Colors.Blue.Darken3)
-                .Padding(4)
-                .DefaultTextStyle(x => x.FontColor(Colors.White).SemiBold())
+                .Background("#0F172A")
+                .Padding(6)
+                .DefaultTextStyle(x => x.FontColor(Colors.White).Bold())
                 .AlignMiddle();
         }
 
         private static IContainer TableCellStyle(IContainer container)
         {
-            return container.BorderBottom(1).BorderColor(Colors.Grey.Lighten2).Padding(4);
-        }
-
-        private static IContainer CellStyle(IContainer container)
-        {
-            return container.Background(Colors.Grey.Lighten3).Padding(6);
-        }
-
-        private static IContainer ValueStyle(IContainer container)
-        {
-            return container.Background(Colors.White).Padding(6);
+            return container.BorderBottom(1).BorderColor(Colors.Grey.Lighten2).Padding(5).AlignMiddle();
         }
     }
 }

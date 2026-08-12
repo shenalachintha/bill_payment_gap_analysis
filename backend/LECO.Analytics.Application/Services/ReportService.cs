@@ -22,9 +22,9 @@ namespace LECO.Analytics.Application.Services
             _customerService = customerService;
         }
 
-        public async Task<ReportSummaryDto> GetSummaryAsync(DateTime? startDate = null, DateTime? endDate = null, string? category = null, string? paymentStatus = null, decimal? minAmount = null, decimal? maxAmount = null)
+        public async Task<ReportSummaryDto> GetSummaryAsync(DateTime? startDate = null, DateTime? endDate = null, string? category = null, string? paymentStatus = null, decimal? minAmount = null, decimal? maxAmount = null, string? billingCycle = null)
         {
-            var transactions = await GetTransactionRowsAsync(startDate, endDate, category, paymentStatus, minAmount, maxAmount);
+            var transactions = await GetTransactionRowsAsync(startDate, endDate, category, paymentStatus, minAmount, maxAmount, billingCycle);
 
             var totalTransactions = transactions.Count;
             var totalCustomers = transactions.Select(x => x.AccountNo).Distinct().Count();
@@ -58,9 +58,9 @@ namespace LECO.Analytics.Application.Services
             };
         }
 
-        public async Task<IEnumerable<ReportTransactionDto>> GetTransactionsAsync(DateTime? startDate = null, DateTime? endDate = null, string? category = null, string? paymentStatus = null, decimal? minAmount = null, decimal? maxAmount = null)
+        public async Task<IEnumerable<ReportTransactionDto>> GetTransactionsAsync(DateTime? startDate = null, DateTime? endDate = null, string? category = null, string? paymentStatus = null, decimal? minAmount = null, decimal? maxAmount = null, string? billingCycle = null)
         {
-            return await GetTransactionRowsAsync(startDate, endDate, category, paymentStatus, minAmount, maxAmount);
+            return await GetTransactionRowsAsync(startDate, endDate, category, paymentStatus, minAmount, maxAmount, billingCycle);
         }
 
         public async Task<CustomerProfileDto?> GetCustomerReportAsync(string accountNo)
@@ -68,48 +68,68 @@ namespace LECO.Analytics.Application.Services
             return await _customerService.GetCustomerByAccountNoAsync(accountNo);
         }
 
-        private async Task<List<ReportTransactionDto>> GetTransactionRowsAsync(DateTime? startDate, DateTime? endDate, string? category, string? paymentStatus, decimal? minAmount, decimal? maxAmount)
+        private async Task<List<ReportTransactionDto>> GetTransactionRowsAsync(DateTime? startDate, DateTime? endDate, string? category, string? paymentStatus, decimal? minAmount, decimal? maxAmount, string? billingCycle)
         {
-            var query = from p in _context.Payments.AsNoTracking()
-                        join b in _context.Bills.AsNoTracking() on p.AccountNo equals b.AccountNo
-                        select new
+            var allRows = await (
+                from p in _context.Payments.AsNoTracking()
+                join b in _context.Bills.AsNoTracking() on p.AccountNo equals b.AccountNo
+                select new
+                {
+                    b.BillId,
+                    b.BillingCycleCode,
+                    p.ReceiptNo,
+                    p.AccountNo,
+                    BillDate = b.EnteredDate,
+                    PaymentDate = p.TransactionDateTime,
+                    BillAmount = b.RoBillValue > 0 ? b.RoBillValue : b.MachineBillValue,
+                    PaymentAmount = p.TotalAmount,
+                    BillStatus = b.BillStatus,
+                    PaymentStatus = p.Status
+                }
+            ).ToListAsync();
+
+            var billsByAccount = allRows
+                .GroupBy(x => x.AccountNo)
+                .ToDictionary(
+                    g => g.Key,
+                    g => g.Select(x => x.BillDate).Distinct().OrderBy(d => d).ToList()
+                );
+
+            var deduplicatedRows = allRows
+                .GroupBy(x => x.ReceiptNo)
+                .Select(receiptGroup =>
+                {
+                    var first = receiptGroup.First();
+                    var accountBills = billsByAccount[first.AccountNo];
+                    var payDate = first.PaymentDate.Date;
+
+                    for (int i = 0; i < accountBills.Count; i++)
+                    {
+                        var billDate = accountBills[i].Date;
+                        if (billDate > payDate) break;
+
+                        bool withinWindow = (i + 1 < accountBills.Count)
+                            ? payDate < accountBills[i + 1].Date
+                            : true;
+
+                        if (withinWindow)
                         {
-                            b.BillId,
-                            p.ReceiptNo,
-                            p.AccountNo,
-                            BillDate = b.EnteredDate,
-                            PaymentDate = p.TransactionDateTime,
-                            BillAmount = b.RoBillValue > 0 ? b.RoBillValue : b.MachineBillValue,
-                            PaymentAmount = p.TotalAmount,
-                            BillStatus = b.BillStatus,
-                            PaymentStatus = p.Status
-                        };
+                            return receiptGroup.FirstOrDefault(x => x.BillDate.Date == billDate);
+                        }
+                    }
+                    return null;
+                })
+                .Where(x => x != null)
+                .Select(x => x!)
+                .ToList();
 
-            if (startDate.HasValue)
+            // Apply billingCycle filter AFTER window matching
+            if (!string.IsNullOrWhiteSpace(billingCycle))
             {
-                var start = startDate.Value.Date;
-                query = query.Where(x => x.PaymentDate >= start);
+                deduplicatedRows = deduplicatedRows.Where(x => string.Equals(x.BillingCycleCode, billingCycle.Trim(), StringComparison.OrdinalIgnoreCase)).ToList();
             }
 
-            if (endDate.HasValue)
-            {
-                var end = endDate.Value.Date.AddDays(1).AddTicks(-1);
-                query = query.Where(x => x.PaymentDate <= end);
-            }
-
-            if (minAmount.HasValue)
-            {
-                query = query.Where(x => x.PaymentAmount >= minAmount.Value);
-            }
-
-            if (maxAmount.HasValue)
-            {
-                query = query.Where(x => x.PaymentAmount <= maxAmount.Value);
-            }
-
-            var rows = await query.ToListAsync();
-
-            var mapped = rows.Select(row =>
+            var mapped = deduplicatedRows.Select(row =>
             {
                 var gapDays = _categoryService.CalculateGapDays(row.BillDate, row.PaymentDate);
                 var categoryName = _categoryService.GetCategoryDisplayName(gapDays);
@@ -130,6 +150,28 @@ namespace LECO.Analytics.Application.Services
                 };
             });
 
+            if (startDate.HasValue)
+            {
+                var start = startDate.Value.Date;
+                mapped = mapped.Where(x => x.PaymentDate.Date >= start);
+            }
+
+            if (endDate.HasValue)
+            {
+                var end = endDate.Value.Date;
+                mapped = mapped.Where(x => x.PaymentDate.Date <= end);
+            }
+
+            if (minAmount.HasValue)
+            {
+                mapped = mapped.Where(x => x.PaymentAmount >= minAmount.Value);
+            }
+
+            if (maxAmount.HasValue)
+            {
+                mapped = mapped.Where(x => x.PaymentAmount <= maxAmount.Value);
+            }
+
             if (!string.IsNullOrWhiteSpace(category))
             {
                 if (_categoryService.TryParseCategory(category, out var parsedCategory))
@@ -149,35 +191,47 @@ namespace LECO.Analytics.Application.Services
                 mapped = mapped.Where(x => string.Equals(NormalizePaymentStatus(x.PaymentStatus), normalizedStatus, StringComparison.OrdinalIgnoreCase));
             }
 
-            return mapped
-                .OrderByDescending(x => x.PaymentDate)
-                .ToList();
+            return mapped.OrderByDescending(x => x.PaymentDate).ToList();
         }
 
         private static int GetCategoryOrder(string category)
         {
-            return category switch
+            return category.Trim().ToLowerInvariant() switch
             {
-                "1st Week" => 1,
-                "2nd Week" => 2,
-                "3rd Week" => 3,
-                "4th Week" => 4,
-                "Late" => 5,
-                _ => 99
+                "1st week" => 1,
+                "2nd week" => 2,
+                "3rd week" => 3,
+                "4th week" => 4,
+                "late" => 5,
+                _ => 6
             };
         }
 
-        private static string NormalizePaymentStatus(string? status)
+        private static string NormalizePaymentStatus(string status)
         {
-            var clean = (status ?? string.Empty).Trim().ToLowerInvariant();
-
-            return clean switch
+            if (string.IsNullOrWhiteSpace(status))
             {
-                "paid" or "success" or "successful" or "completed" => "paid",
-                "pending" or "inprogress" or "in progress" or "processing" => "pending",
-                "failed" or "fail" or "error" or "declined" => "failed",
-                _ => clean
-            };
+                return string.Empty;
+            }
+
+            var trimmed = status.Trim().ToLowerInvariant();
+
+            if (trimmed == "paid" || trimmed == "success" || trimmed == "completed")
+            {
+                return "SUCCESS";
+            }
+
+            if (trimmed == "pending" || trimmed == "processing")
+            {
+                return "PENDING";
+            }
+
+            if (trimmed == "failed" || trimmed == "cancelled" || trimmed == "rejected")
+            {
+                return "FAILED";
+            }
+
+            return status.Trim().ToUpperInvariant();
         }
     }
 }

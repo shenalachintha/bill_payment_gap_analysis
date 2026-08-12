@@ -28,9 +28,12 @@ namespace LECO.Analytics.Application.Services
 
             var cleanAccountNo = accountNo.Trim();
 
+            // Bills must be ascending for the billing-window algorithm to work correctly.
+            // Window for bill[i] = [ bill[i].Date, bill[i+1].Date )
+            // Payments are ordered descending so the most recent payment determines CurrentCategory.
             var bills = await _context.Bills.AsNoTracking()
                 .Where(b => b.AccountNo == cleanAccountNo)
-                .OrderByDescending(b => b.EnteredDate)
+                .OrderBy(b => b.EnteredDate)   // ASC: window algorithm requires sorted-ascending
                 .ToListAsync();
 
             var payments = await _context.Payments.AsNoTracking()
@@ -43,35 +46,57 @@ namespace LECO.Analytics.Application.Services
                 return null;
             }
 
-            var latestBill = bills.FirstOrDefault();
-            var billIndex = 0;
+            // Latest bill (last in ASC-sorted list) is used for the CurrentBill summary card
+            var latestBill = bills.LastOrDefault();
+
+            // Sorted bill-date list for window lookups
+            var sortedBillDates = bills.Select(b => b.EnteredDate).ToList(); // already ASC
 
             var paymentHistory = new List<TransactionDto>();
             foreach (var payment in payments)
             {
-                while (billIndex < bills.Count && bills[billIndex].EnteredDate > payment.TransactionDateTime)
+                // Find which billing-cycle window this payment falls into
+                DateTime? windowBillDate = null;
+                var payDay = payment.TransactionDateTime.Date;
+
+                for (int i = 0; i < sortedBillDates.Count; i++)
                 {
-                    billIndex++;
+                    var billDay = sortedBillDates[i].Date;
+                    if (billDay > payDay) break;
+
+                    bool withinWindow = (i + 1 < sortedBillDates.Count)
+                        ? payDay < sortedBillDates[i + 1].Date
+                        : true; // last bill — open-ended window
+
+                    if (withinWindow)
+                    {
+                        windowBillDate = sortedBillDates[i];
+                        break;
+                    }
                 }
 
-                var billForPayment = billIndex < bills.Count ? bills[billIndex] : latestBill;
+                var billForPayment = windowBillDate.HasValue
+                    ? bills.FirstOrDefault(b => b.EnteredDate.Date == windowBillDate.Value.Date)
+                    : null;
 
-                var billDate = billForPayment?.EnteredDate ?? payment.TransactionDateTime;
+                if (billForPayment == null) continue; // payment predates all bills — skip
+
+                var billDate = billForPayment.EnteredDate;
                 var gapDays = _categoryService.CalculateGapDays(billDate, payment.TransactionDateTime);
                 var categoryEnum = _categoryService.GetCategory(gapDays);
                 var categoryName = _categoryService.GetCategoryDisplayName(categoryEnum);
 
                 paymentHistory.Add(new TransactionDto
                 {
-                    BillId = billForPayment?.BillId ?? "N/A",
+                    BillId = billForPayment.BillId,
                     AccountNo = cleanAccountNo,
                     BillDate = billDate,
                     PaymentDate = payment.TransactionDateTime,
                     GapDays = gapDays,
                     Category = categoryName,
-                    BillAmount = billForPayment != null ? (billForPayment.RoBillValue > 0 ? billForPayment.RoBillValue : billForPayment.MachineBillValue) : payment.TotalAmount,
+                    BillAmount = billForPayment.RoBillValue > 0 ? billForPayment.RoBillValue : billForPayment.MachineBillValue,
                     PaymentAmount = payment.TotalAmount,
-                    BillStatus = billForPayment?.BillStatus ?? "N/A",
+                    BillStatus = billForPayment.BillStatus,
                     PaymentStatus = payment.Status
                 });
             }

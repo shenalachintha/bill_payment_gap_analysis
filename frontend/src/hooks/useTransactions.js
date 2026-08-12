@@ -1,41 +1,35 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import dashboardService from '../services/dashboardService';
 
+/**
+ * useTransactions
+ *
+ * Transactions are fetched when `fetch()` is explicitly called (with optional billingCycle).
+ * Category-pill filters are applied client-side so clicking a pill never triggers a new API request.
+ */
 const useTransactions = () => {
   const [category, setCategory] = useState('');
   const [transactions, setTransactions] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
 
-  const cacheRef = useRef({});
   const requestIdRef = useRef(0);
 
-  const fetchTransactions = useCallback(async (categoryFilter = '') => {
-    const cacheKey = categoryFilter || 'ALL';
-    const cachedValue = cacheRef.current[cacheKey];
-
-    if (cachedValue) {
-      setTransactions(cachedValue);
-      setError(null);
-      setLoading(false);
-      return cachedValue;
-    }
-
+  /**
+   * Fetch transactions from the dashboard API with optional billing cycle filter.
+   */
+  const fetch = useCallback(async (billingCycle = '') => {
     const requestId = ++requestIdRef.current;
     setLoading(true);
     setError(null);
 
     try {
-      const response = await dashboardService.getTransactions(categoryFilter);
+      const response = await dashboardService.getTransactions('', billingCycle);
 
       if (requestId !== requestIdRef.current) return null;
 
       if (response && response.success) {
         const nextTransactions = response.data || [];
-        cacheRef.current = {
-          ...cacheRef.current,
-          [cacheKey]: nextTransactions,
-        };
         setTransactions(nextTransactions);
         return nextTransactions;
       }
@@ -60,11 +54,15 @@ const useTransactions = () => {
     }
   }, []);
 
-  useEffect(() => {
-    fetchTransactions(category);
-  }, [category, fetchTransactions]);
+  const refresh = useCallback((billingCycle = '') => fetch(billingCycle), [fetch]);
 
-  const refresh = useCallback(() => fetchTransactions(category), [category, fetchTransactions]);
+  const reset = useCallback(() => {
+    requestIdRef.current += 1;
+    setTransactions([]);
+    setError(null);
+    setCategory('');
+    setLoading(false);
+  }, []);
 
   return {
     category,
@@ -72,7 +70,9 @@ const useTransactions = () => {
     transactions,
     loading,
     error,
+    fetch,
     refresh,
+    reset,
   };
 };
 

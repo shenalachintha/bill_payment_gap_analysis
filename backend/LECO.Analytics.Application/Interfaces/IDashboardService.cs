@@ -6,8 +6,9 @@ namespace LECO.Analytics.Application.Interfaces
 {
     public interface IDashboardService
     {
-        Task<DashboardMetricDto> GetDashboardMetricsAsync();
-        Task<IEnumerable<WeeklySummaryDto>> GetWeeklySummaryAsync();
-        Task<IEnumerable<TransactionDto>> GetTransactionsAsync(string? category = null);
+        Task<DashboardMetricDto> GetDashboardMetricsAsync(string? billingCycle = null);
+        Task<IEnumerable<WeeklySummaryDto>> GetWeeklySummaryAsync(string? billingCycle = null);
+        Task<IEnumerable<TransactionDto>> GetTransactionsAsync(string? category = null, string? billingCycle = null);
+        Task<IEnumerable<string>> GetBillingCyclesAsync();
     }
 }

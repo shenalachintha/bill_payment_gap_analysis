@@ -21,39 +21,46 @@ namespace LECO.Analytics.API.Controllers
         }
 
         /// <summary>
+        /// Retrieves available distinct billing cycles.
+        /// </summary>
+        [HttpGet("billing-cycles")]
+        [ProducesResponseType(typeof(ApiResponse<IEnumerable<string>>), 200)]
+        public async Task<IActionResult> GetBillingCycles()
+        {
+            var cycles = await _dashboardService.GetBillingCyclesAsync();
+            return Ok(ApiResponse<IEnumerable<string>>.SuccessResponse(cycles, "Billing cycles retrieved successfully"));
+        }
+
+        /// <summary>
         /// Retrieves overall KPI dashboard metrics for payment gap analytics.
         /// </summary>
-        /// <returns>Dashboard metrics including total bills, payments, revenue, average payment gap, and late payment percentage.</returns>
         [HttpGet("metrics")]
         [ProducesResponseType(typeof(ApiResponse<DashboardMetricDto>), 200)]
-        public async Task<IActionResult> GetMetrics()
+        public async Task<IActionResult> GetMetrics([FromQuery] string? billingCycle = null)
         {
-            var metrics = await _dashboardService.GetDashboardMetricsAsync();
+            var metrics = await _dashboardService.GetDashboardMetricsAsync(billingCycle);
             return Ok(ApiResponse<DashboardMetricDto>.SuccessResponse(metrics, "Dashboard metrics retrieved successfully"));
         }
 
         /// <summary>
         /// Retrieves weekly summary analytics across all 5 payment gap categories.
         /// </summary>
-        /// <returns>Weekly summary metrics for 1st Week, 2nd Week, 3rd Week, 4th Week, and Late categories.</returns>
         [HttpGet("weekly-summary")]
         [ProducesResponseType(typeof(ApiResponse<IEnumerable<WeeklySummaryDto>>), 200)]
-        public async Task<IActionResult> GetWeeklySummary()
+        public async Task<IActionResult> GetWeeklySummary([FromQuery] string? billingCycle = null)
         {
-            var summaries = await _dashboardService.GetWeeklySummaryAsync();
+            var summaries = await _dashboardService.GetWeeklySummaryAsync(billingCycle);
             return Ok(ApiResponse<IEnumerable<WeeklySummaryDto>>.SuccessResponse(summaries, "Weekly gap summaries retrieved successfully"));
         }
 
         /// <summary>
-        /// Retrieves transactions, optionally filtered by payment gap category.
+        /// Retrieves transactions, optionally filtered by payment gap category and billing cycle.
         /// </summary>
-        /// <param name="category">Optional payment category filter (e.g. "1st Week", "2nd Week", "3rd Week", "4th Week", "Late").</param>
-        /// <returns>List of transactions matching the category filter or all transactions if empty.</returns>
         [HttpGet("transactions")]
         [ProducesResponseType(typeof(ApiResponse<IEnumerable<TransactionDto>>), 200)]
-        public async Task<IActionResult> GetTransactions([FromQuery] string? category = null)
+        public async Task<IActionResult> GetTransactions([FromQuery] string? category = null, [FromQuery] string? billingCycle = null)
         {
-            var transactions = await _dashboardService.GetTransactionsAsync(category);
+            var transactions = await _dashboardService.GetTransactionsAsync(category, billingCycle);
             return Ok(ApiResponse<IEnumerable<TransactionDto>>.SuccessResponse(transactions, "Transactions retrieved successfully"));
         }
     }

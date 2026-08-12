@@ -20,33 +20,103 @@ namespace LECO.Analytics.Application.Services
             _categoryService = categoryService;
         }
 
-        public async Task<DashboardMetricDto> GetDashboardMetricsAsync()
+        private static DateTime? FindWindowBillDate(DateTime paymentDate, List<DateTime> sortedBillDates)
         {
-            var totalBillsCount = await _context.Bills.AsNoTracking().CountAsync();
-            var totalPaymentsCount = await _context.Payments.AsNoTracking().CountAsync();
-            var totalRevenue = await _context.Payments.AsNoTracking().SumAsync(p => (decimal?)p.TotalAmount) ?? 0m;
+            var payDay = paymentDate.Date;
 
-            var joinedTransactions = await (from p in _context.Payments.AsNoTracking()
-                                            join b in _context.Bills.AsNoTracking() on p.AccountNo equals b.AccountNo
-                                            select new
-                                            {
-                                                BillDate = b.EnteredDate,
-                                                PaymentDate = p.TransactionDateTime
-                                            }).ToListAsync();
+            for (int i = 0; i < sortedBillDates.Count; i++)
+            {
+                var billDay = sortedBillDates[i].Date;
+                if (billDay > payDay) break;
 
-            if (!joinedTransactions.Any())
+                bool withinWindow = (i + 1 < sortedBillDates.Count)
+                    ? payDay < sortedBillDates[i + 1].Date
+                    : true;
+
+                if (withinWindow)
+                    return sortedBillDates[i];
+            }
+
+            return null;
+        }
+
+        public async Task<IEnumerable<string>> GetBillingCyclesAsync()
+        {
+            var cycles = await _context.Bills
+                .AsNoTracking()
+                .Where(b => !string.IsNullOrEmpty(b.BillingCycleCode))
+                .Select(b => b.BillingCycleCode)
+                .Distinct()
+                .OrderBy(c => c)
+                .ToListAsync();
+
+            return cycles;
+        }
+
+        public async Task<DashboardMetricDto> GetDashboardMetricsAsync(string? billingCycle = null)
+        {
+            // Join payments with ALL bills per account to establish accurate billing-cycle windows
+            var query = from p in _context.Payments.AsNoTracking()
+                        join b in _context.Bills.AsNoTracking() on p.AccountNo equals b.AccountNo
+                        select new
+                        {
+                            b.BillId,
+                            b.BillingCycleCode,
+                            p.AccountNo,
+                            p.ReceiptNo,
+                            p.TotalAmount,
+                            BillDate = b.EnteredDate,
+                            PaymentDate = p.TransactionDateTime
+                        };
+
+            var allRows = await query.ToListAsync();
+
+            var billsByAccount = allRows
+                .GroupBy(x => x.AccountNo)
+                .ToDictionary(
+                    g => g.Key,
+                    g => g.Select(x => x.BillDate).Distinct().OrderBy(d => d).ToList()
+                );
+
+            var matched = allRows
+                .GroupBy(x => x.ReceiptNo)
+                .Select(g =>
+                {
+                    var first = g.First();
+                    var windowDate = FindWindowBillDate(first.PaymentDate, billsByAccount[first.AccountNo]);
+                    if (windowDate == null) return null;
+                    return g.FirstOrDefault(x => x.BillDate.Date == windowDate.Value.Date);
+                })
+                .Where(x => x != null)
+                .Select(x => x!)
+                .ToList();
+
+            // Filter matched payments by BillingCycleCode AFTER window assignment
+            if (!string.IsNullOrWhiteSpace(billingCycle))
+            {
+                matched = matched.Where(x => string.Equals(x.BillingCycleCode, billingCycle.Trim(), StringComparison.OrdinalIgnoreCase)).ToList();
+            }
+
+            var totalBillsCount = string.IsNullOrWhiteSpace(billingCycle)
+                ? await _context.Bills.AsNoTracking().CountAsync()
+                : await _context.Bills.AsNoTracking().Where(b => b.BillingCycleCode == billingCycle.Trim()).CountAsync();
+
+            var totalPaymentsCount = matched.Count;
+            var totalRevenue = matched.Sum(x => x.TotalAmount);
+
+            if (!matched.Any())
             {
                 return new DashboardMetricDto
                 {
                     TotalBills = totalBillsCount,
-                    TotalPayments = totalPaymentsCount,
-                    TotalRevenue = totalRevenue,
+                    TotalPayments = 0,
+                    TotalRevenue = 0m,
                     AveragePaymentGap = 0,
                     LatePaymentPercentage = 0
                 };
             }
 
-            var gapList = joinedTransactions
+            var gapList = matched
                 .Select(t => _categoryService.CalculateGapDays(t.BillDate, t.PaymentDate))
                 .ToList();
 
@@ -64,19 +134,48 @@ namespace LECO.Analytics.Application.Services
             };
         }
 
-        public async Task<IEnumerable<WeeklySummaryDto>> GetWeeklySummaryAsync()
+        public async Task<IEnumerable<WeeklySummaryDto>> GetWeeklySummaryAsync(string? billingCycle = null)
         {
-            var joinedData = await (from p in _context.Payments.AsNoTracking()
-                                    join b in _context.Bills.AsNoTracking() on p.AccountNo equals b.AccountNo
-                                    select new
-                                    {
-                                        p.AccountNo,
-                                        BillDate = b.EnteredDate,
-                                        PaymentDate = p.TransactionDateTime,
-                                        PaymentAmount = p.TotalAmount
-                                    }).ToListAsync();
+            var allRows = await (
+                from p in _context.Payments.AsNoTracking()
+                join b in _context.Bills.AsNoTracking() on p.AccountNo equals b.AccountNo
+                select new
+                {
+                    b.BillingCycleCode,
+                    p.AccountNo,
+                    p.ReceiptNo,
+                    BillDate = b.EnteredDate,
+                    PaymentDate = p.TransactionDateTime,
+                    PaymentAmount = p.TotalAmount
+                }
+            ).ToListAsync();
 
-            var mappedData = joinedData.Select(d => new
+            var billsByAccount = allRows
+                .GroupBy(x => x.AccountNo)
+                .ToDictionary(
+                    g => g.Key,
+                    g => g.Select(x => x.BillDate).Distinct().OrderBy(d => d).ToList()
+                );
+
+            var matched = allRows
+                .GroupBy(x => x.ReceiptNo)
+                .Select(g =>
+                {
+                    var first = g.First();
+                    var windowDate = FindWindowBillDate(first.PaymentDate, billsByAccount[first.AccountNo]);
+                    if (windowDate == null) return null;
+                    return g.FirstOrDefault(x => x.BillDate.Date == windowDate.Value.Date);
+                })
+                .Where(x => x != null)
+                .Select(x => x!)
+                .ToList();
+
+            if (!string.IsNullOrWhiteSpace(billingCycle))
+            {
+                matched = matched.Where(x => string.Equals(x.BillingCycleCode, billingCycle.Trim(), StringComparison.OrdinalIgnoreCase)).ToList();
+            }
+
+            var mappedData = matched.Select(d => new
             {
                 d.AccountNo,
                 GapDays = _categoryService.CalculateGapDays(d.BillDate, d.PaymentDate),
@@ -123,24 +222,53 @@ namespace LECO.Analytics.Application.Services
             return summaries;
         }
 
-        public async Task<IEnumerable<TransactionDto>> GetTransactionsAsync(string? category = null)
+        public async Task<IEnumerable<TransactionDto>> GetTransactionsAsync(string? category = null, string? billingCycle = null)
         {
-            var joinedTransactions = await (from p in _context.Payments.AsNoTracking()
-                                            join b in _context.Bills.AsNoTracking() on p.AccountNo equals b.AccountNo
-                                            orderby p.TransactionDateTime descending
-                                            select new
-                                            {
-                                                b.BillId,
-                                                p.AccountNo,
-                                                BillDate = b.EnteredDate,
-                                                PaymentDate = p.TransactionDateTime,
-                                                BillAmount = b.RoBillValue > 0 ? b.RoBillValue : b.MachineBillValue,
-                                                PaymentAmount = p.TotalAmount,
-                                                BillStatus = b.BillStatus,
-                                                PaymentStatus = p.Status
-                                            }).ToListAsync();
+            var allRows = await (
+                from p in _context.Payments.AsNoTracking()
+                join b in _context.Bills.AsNoTracking() on p.AccountNo equals b.AccountNo
+                select new
+                {
+                    b.BillId,
+                    b.BillingCycleCode,
+                    p.ReceiptNo,
+                    p.AccountNo,
+                    BillDate = b.EnteredDate,
+                    PaymentDate = p.TransactionDateTime,
+                    BillAmount = b.RoBillValue > 0 ? b.RoBillValue : b.MachineBillValue,
+                    PaymentAmount = p.TotalAmount,
+                    BillStatus = b.BillStatus,
+                    PaymentStatus = p.Status
+                }
+            ).ToListAsync();
 
-            var result = joinedTransactions.Select(t =>
+            var billsByAccount = allRows
+                .GroupBy(x => x.AccountNo)
+                .ToDictionary(
+                    g => g.Key,
+                    g => g.Select(x => x.BillDate).Distinct().OrderBy(d => d).ToList()
+                );
+
+            var matched = allRows
+                .GroupBy(x => x.ReceiptNo)
+                .Select(g =>
+                {
+                    var first = g.First();
+                    var windowDate = FindWindowBillDate(first.PaymentDate, billsByAccount[first.AccountNo]);
+                    if (windowDate == null) return null;
+                    return g.FirstOrDefault(x => x.BillDate.Date == windowDate.Value.Date);
+                })
+                .Where(x => x != null)
+                .Select(x => x!)
+                .OrderByDescending(x => x.PaymentDate)
+                .ToList();
+
+            if (!string.IsNullOrWhiteSpace(billingCycle))
+            {
+                matched = matched.Where(x => string.Equals(x.BillingCycleCode, billingCycle.Trim(), StringComparison.OrdinalIgnoreCase)).ToList();
+            }
+
+            var result = matched.Select(t =>
             {
                 var gapDays = _categoryService.CalculateGapDays(t.BillDate, t.PaymentDate);
                 var categoryEnum = _categoryService.GetCategory(gapDays);
