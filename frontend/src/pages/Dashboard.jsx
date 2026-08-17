@@ -488,7 +488,7 @@ const Dashboard = () => {
       {/* ── Main content (Modular Single Window Architecture) ── */}
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
 
-        {/* ── Mode 1: KPI OVERVIEW WINDOW (Pure KPI Metrics view without bottom cards) ── */}
+        {/* ── Section 1: KPI OVERVIEW ── */}
         {(activeDetailView === 'overview' || activeDetailView === 'kpi-overview') && (
           <Section
             id="kpi-overview"
@@ -515,15 +515,22 @@ const Dashboard = () => {
           </Section>
         )}
 
-        {/* ── Mode 2: PAYMENT GAP CATEGORY SUMMARY CARDS (Cards Only Single Window) ── */}
-        {activeDetailView === 'category-cards' && (
+        {/* ── Section 2: CATEGORY BREAKDOWN & VISUAL CHARTS ── */}
+        {(activeDetailView === 'overview' ||
+          activeDetailView === 'category-cards' ||
+          activeDetailView === 'category-breakdown' ||
+          activeDetailView === 'category-count' ||
+          activeDetailView === 'category-revenue' ||
+          activeDetailView === 'category-share' ||
+          activeDetailView === 'category-gap') && (
           <Section
             id="category-cards"
-            title="Payment Gap Category Summary Cards"
+            title="Payment Gap Category Distribution & Visual Analytics"
             subtitle="Overview of customer volume, revenue, and average payment gap across the 5 gap categories"
             action={
-              <span className="text-xs text-slate-400 hidden sm:block">
-                {weeklySummary.length > 0 && `${weeklySummary.length} categories active`}
+              <span className="text-xs font-semibold text-slate-500 bg-slate-100 px-3 py-1 rounded-full border border-slate-200 hidden sm:inline-flex items-center gap-1.5">
+                <span className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse" />
+                {weeklySummary.length > 0 ? `${weeklySummary.length} Active Categories` : 'Loading...'}
               </span>
             }
           >
@@ -534,48 +541,26 @@ const Dashboard = () => {
               selectedCategory={selectedCategory}
               onCategorySelect={handleCategorySelect}
               onRetry={fetchWeeklySummary}
-              mode="cards"
-            />
-          </Section>
-        )}
-
-        {/* ── Mode 3: SUBCATEGORY BREAKDOWN CHARTS (Charts Only Single Window) ── */}
-        {(activeDetailView === 'category-breakdown' || activeDetailView === 'category-count' || activeDetailView === 'category-revenue' || activeDetailView === 'category-share') && (
-          <Section
-            id="category-breakdown"
-            title="Subcategory Breakdown Visual Analytics"
-            subtitle="Select a chart from the subcategory tabs below or sidebar to display 1 chart at a time"
-            action={
-              <span className="text-xs text-slate-400 hidden sm:block">
-                {weeklySummary.length > 0 && `${weeklySummary.length} categories active`}
-              </span>
-            }
-          >
-            <WeeklySummary
-              data={weeklySummary}
-              loading={summaryLoading}
-              error={summaryError}
-              selectedCategory={selectedCategory}
-              onCategorySelect={handleCategorySelect}
-              onRetry={fetchWeeklySummary}
-              mode="charts"
+              mode={activeDetailView === 'category-cards' ? 'cards' : 'all'}
               activeChart={
                 activeDetailView === 'category-revenue'
                   ? 'revenue'
                   : activeDetailView === 'category-share'
                     ? 'share'
-                    : 'count'
+                    : activeDetailView === 'category-gap'
+                      ? 'gap'
+                      : 'count'
               }
             />
           </Section>
         )}
 
-        {/* ── Mode 3: CUSTOMER & TRANSACTION SEARCH WINDOW ── */}
-        {activeDetailView === 'transaction-analysis' && (
+        {/* ── Section 3: CUSTOMER & TRANSACTION SEARCH WINDOW ── */}
+        {(activeDetailView === 'overview' || activeDetailView === 'transaction-analysis') && (
           <Section
             id="transaction-analysis"
-            title="Customer & Transaction Search Portal"
-            subtitle="Search by account number first — then use category pills to narrow results by payment week"
+            title="Customer & Transaction Intelligence Portal"
+            subtitle="Search by account number or use category filter pills to inspect transactions"
           >
             <div className="space-y-4 rounded-3xl border border-slate-200 bg-slate-50 p-4 sm:p-6 shadow-sm">
               <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_auto] xl:items-center">

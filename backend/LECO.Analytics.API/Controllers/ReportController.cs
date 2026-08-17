@@ -15,6 +15,7 @@ using OfficeOpenXml.Style;
 using QuestPDF.Fluent;
 using QuestPDF.Helpers;
 using QuestPDF.Infrastructure;
+using LECO.Analytics.Application.Helpers;
 
 namespace LECO.Analytics.API.Controllers
 {
@@ -298,25 +299,50 @@ namespace LECO.Analytics.API.Controllers
                                 table.Cell().Element(TableCellStyle).Text($"{summary.LatePaymentPercentage:N1}%").Bold();
                             });
 
-                            // --- 3 Visual Chart Breakdowns in PDF ---
-                            column.Item().PaddingTop(12).Text("VISUAL ANALYTICS BREAKDOWN (3 CHARTS)").Bold().FontSize(11).FontColor("#0F172A");
+                            // --- 3 Visual Graphical Charts in PDF ---
+                            column.Item().PaddingTop(10).Text("VISUAL ANALYTICS & GRAPHICAL CHARTS").Bold().FontSize(11).FontColor("#0F172A");
+
+                            column.Item().PaddingTop(4).Row(row =>
+                            {
+                                row.RelativeItem().Column(col =>
+                                {
+                                    col.Item().PaddingBottom(2).Text("1. Customer Share (Pie/Donut)").Bold().FontSize(9).FontColor("#334155");
+                                    col.Item().Height(140).Svg(PdfChartGenerator.GeneratePieChartSvg(summary.CategoryDistribution, 360, 180));
+                                });
+
+                                row.RelativeItem().Column(col =>
+                                {
+                                    col.Item().PaddingBottom(2).Text("2. Total Revenue Share (Bar Chart)").Bold().FontSize(9).FontColor("#334155");
+                                    col.Item().Height(140).Svg(PdfChartGenerator.GenerateRevenueBarChartSvg(summary.CategoryDistribution, 360, 180));
+                                });
+
+                                row.RelativeItem().Column(col =>
+                                {
+                                    col.Item().PaddingBottom(2).Text("3. Avg Payment Gap (Days)").Bold().FontSize(9).FontColor("#334155");
+                                    col.Item().Height(140).Svg(PdfChartGenerator.GenerateGapDaysColumnChartSvg(summary.CategoryDistribution, 360, 180));
+                                });
+                            });
+
+                            column.Item().PaddingTop(10).Text("CATEGORY DISTRIBUTION METRICS").Bold().FontSize(11).FontColor("#0F172A");
 
                             column.Item().PaddingTop(4).Table(table =>
                             {
                                 table.ColumnsDefinition(cols =>
                                 {
-                                    cols.ConstantColumn(90);
-                                    cols.RelativeColumn(1.2f); // Chart 1: Volume
-                                    cols.RelativeColumn(1.5f); // Chart 2: Revenue
-                                    cols.RelativeColumn(1.3f); // Chart 3: Efficiency & Gap
+                                    cols.ConstantColumn(100);
+                                    cols.RelativeColumn();
+                                    cols.RelativeColumn();
+                                    cols.RelativeColumn();
+                                    cols.RelativeColumn();
                                 });
 
                                 table.Header(header =>
                                 {
                                     header.Cell().Element(TableHeaderStyle).Text("Category");
-                                    header.Cell().Element(TableHeaderStyle).Text("Chart 1: Customer Volume");
-                                    header.Cell().Element(TableHeaderStyle).Text("Chart 2: Revenue Share");
-                                    header.Cell().Element(TableHeaderStyle).Text("Chart 3: Efficiency & Gap");
+                                    header.Cell().Element(TableHeaderStyle).Text("Customer Volume");
+                                    header.Cell().Element(TableHeaderStyle).Text("Share %");
+                                    header.Cell().Element(TableHeaderStyle).Text("Total Revenue (LKR)");
+                                    header.Cell().Element(TableHeaderStyle).Text("Avg Payment Gap");
                                 });
 
                                 foreach (var cat in summary.CategoryDistribution)
@@ -325,9 +351,10 @@ namespace LECO.Analytics.API.Controllers
                                     var efficiency = GetCategoryEfficiencyLabel(cat.Category);
 
                                     table.Cell().Element(TableCellStyle).Text(cat.Category).Bold().FontColor(color);
-                                    table.Cell().Element(TableCellStyle).Text($"{cat.CustomerCount} cust ({cat.Percentage:N1}%)");
-                                    table.Cell().Element(TableCellStyle).Text($"Rs. {cat.TotalRevenue:N2} ({cat.Percentage:N1}%)");
-                                    table.Cell().Element(TableCellStyle).Text($"{cat.AverageGapDays:N1} days · {efficiency}");
+                                    table.Cell().Element(TableCellStyle).Text($"{cat.CustomerCount} customers");
+                                    table.Cell().Element(TableCellStyle).Text($"{cat.Percentage:N1}%");
+                                    table.Cell().Element(TableCellStyle).Text($"Rs. {cat.TotalRevenue:N2}");
+                                    table.Cell().Element(TableCellStyle).Text($"{cat.AverageGapDays:N1} days ({efficiency})");
                                 }
                             });
                         }
@@ -540,24 +567,50 @@ namespace LECO.Analytics.API.Controllers
                             table.Cell().Element(TableCellStyle).Text($"{summary.LatePaymentPercentage:N1}%").Bold();
                         });
 
-                        column.Item().PaddingTop(14).Text("VISUAL ANALYTICS BREAKDOWN (3 CHARTS)").Bold().FontSize(12).FontColor("#0F172A");
+                        // --- 3 Visual Graphical Charts in PDF Summary ---
+                        column.Item().PaddingTop(12).Text("VISUAL ANALYTICS & GRAPHICAL CHARTS").Bold().FontSize(12).FontColor("#0F172A");
+
+                        column.Item().PaddingTop(6).Row(row =>
+                        {
+                            row.RelativeItem().Column(col =>
+                            {
+                                col.Item().PaddingBottom(3).Text("1. Customer Distribution (Pie/Donut)").Bold().FontSize(9.5f).FontColor("#334155");
+                                col.Item().Height(150).Svg(PdfChartGenerator.GeneratePieChartSvg(summary.CategoryDistribution, 360, 180));
+                            });
+
+                            row.RelativeItem().Column(col =>
+                            {
+                                col.Item().PaddingBottom(3).Text("2. Total Revenue Share (Bar Chart)").Bold().FontSize(9.5f).FontColor("#334155");
+                                col.Item().Height(150).Svg(PdfChartGenerator.GenerateRevenueBarChartSvg(summary.CategoryDistribution, 360, 180));
+                            });
+
+                            row.RelativeItem().Column(col =>
+                            {
+                                col.Item().PaddingBottom(3).Text("3. Avg Payment Gap (Days)").Bold().FontSize(9.5f).FontColor("#334155");
+                                col.Item().Height(150).Svg(PdfChartGenerator.GenerateGapDaysColumnChartSvg(summary.CategoryDistribution, 360, 180));
+                            });
+                        });
+
+                        column.Item().PaddingTop(12).Text("CATEGORY DISTRIBUTION BREAKDOWN").Bold().FontSize(12).FontColor("#0F172A");
 
                         column.Item().PaddingTop(6).Table(table =>
                         {
                             table.ColumnsDefinition(cols =>
                             {
                                 cols.ConstantColumn(110);
-                                cols.RelativeColumn(1.2f); // Chart 1: Customer Volume
-                                cols.RelativeColumn(1.5f); // Chart 2: Revenue Share
-                                cols.RelativeColumn(1.3f); // Chart 3: Gap Efficiency
+                                cols.RelativeColumn();
+                                cols.RelativeColumn();
+                                cols.RelativeColumn();
+                                cols.RelativeColumn();
                             });
 
                             table.Header(header =>
                             {
                                 header.Cell().Element(TableHeaderStyle).Text("Payment Category");
-                                header.Cell().Element(TableHeaderStyle).Text("Chart 1: Customer Volume");
-                                header.Cell().Element(TableHeaderStyle).Text("Chart 2: Revenue Share Mix");
-                                header.Cell().Element(TableHeaderStyle).Text("Chart 3: Gap Efficiency");
+                                header.Cell().Element(TableHeaderStyle).Text("Customer Volume");
+                                header.Cell().Element(TableHeaderStyle).Text("Share %");
+                                header.Cell().Element(TableHeaderStyle).Text("Total Revenue (LKR)");
+                                header.Cell().Element(TableHeaderStyle).Text("Avg Payment Gap");
                             });
 
                             foreach (var item in summary.CategoryDistribution)
@@ -566,9 +619,10 @@ namespace LECO.Analytics.API.Controllers
                                 var efficiency = GetCategoryEfficiencyLabel(item.Category);
 
                                 table.Cell().Element(TableCellStyle).Text(item.Category).Bold().FontColor(color);
-                                table.Cell().Element(TableCellStyle).Text($"{item.CustomerCount} customers ({item.Percentage:N1}%)");
-                                table.Cell().Element(TableCellStyle).Text($"Rs. {item.TotalRevenue:N2} ({item.Percentage:N1}%)");
-                                table.Cell().Element(TableCellStyle).Text($"{item.AverageGapDays:N1} days · {efficiency}");
+                                table.Cell().Element(TableCellStyle).Text($"{item.CustomerCount} customers");
+                                table.Cell().Element(TableCellStyle).Text($"{item.Percentage:N1}%");
+                                table.Cell().Element(TableCellStyle).Text($"Rs. {item.TotalRevenue:N2}");
+                                table.Cell().Element(TableCellStyle).Text($"{item.AverageGapDays:N1} days ({efficiency})");
                             }
                         });
                     });

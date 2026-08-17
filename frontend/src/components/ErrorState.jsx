@@ -3,20 +3,21 @@ import { AlertCircle, RefreshCw } from 'lucide-react';
 
 const ErrorState = ({ message = 'Failed to load data.', onRetry }) => {
   return (
-    <div className="flex flex-col items-center justify-center py-20 space-y-4 text-center px-4">
-      <div className="w-14 h-14 rounded-full bg-red-50 border border-red-100 flex items-center justify-center">
-        <AlertCircle className="w-7 h-7 text-red-500" />
+    <div className="flex flex-col items-center justify-center py-16 space-y-4 text-center px-4">
+      <div className="relative w-16 h-16 rounded-2xl bg-gradient-to-br from-rose-100 to-rose-50 border border-rose-200 flex items-center justify-center shadow-sm">
+        <AlertCircle className="w-8 h-8 text-rose-500" />
+        <span className="absolute -top-1 -right-1 h-3.5 w-3.5 rounded-full bg-rose-500 border-2 border-white animate-pulse" />
       </div>
       <div>
-        <p className="text-base font-semibold text-slate-700">Something went wrong</p>
-        <p className="text-sm text-slate-500 mt-1 max-w-sm">{message}</p>
+        <p className="text-base font-bold text-slate-900">Something went wrong</p>
+        <p className="text-sm text-slate-500 mt-1 max-w-sm leading-relaxed">{message}</p>
       </div>
       {onRetry && (
         <button
           onClick={onRetry}
-          className="flex items-center space-x-2 text-sm font-medium text-blue-600 hover:text-blue-800 bg-blue-50 hover:bg-blue-100 px-4 py-2 rounded-lg transition-colors duration-200"
+          className="inline-flex items-center gap-2 text-xs font-bold text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-200 px-4 py-2 rounded-xl transition-all duration-200 hover:shadow-sm"
         >
-          <RefreshCw className="w-4 h-4" />
+          <RefreshCw className="w-3.5 h-3.5" />
           <span>Try Again</span>
         </button>
       )}

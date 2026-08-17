@@ -141,5 +141,30 @@ namespace LECO.Analytics.Tests
             Assert.Equal(10, cyc1Summary.TotalCustomers);
             Assert.Equal(5, cyc1Summary.CategoryDistribution.Count);
         }
+
+        [Fact]
+        public void PdfChartGenerator_GeneratesValidSvgChartStrings()
+        {
+            var testData = new System.Collections.Generic.List<LECO.Analytics.Application.DTOs.WeeklySummaryDto>
+            {
+                new() { Category = "1st Week", CustomerCount = 4, Percentage = 40.0, TotalRevenue = 150000m, AverageGapDays = 3.5 },
+                new() { Category = "2nd Week", CustomerCount = 3, Percentage = 30.0, TotalRevenue = 120000m, AverageGapDays = 10.2 },
+                new() { Category = "3rd Week", CustomerCount = 2, Percentage = 20.0, TotalRevenue = 80000m,  AverageGapDays = 17.5 },
+                new() { Category = "4th Week", CustomerCount = 1, Percentage = 10.0, TotalRevenue = 50000m,  AverageGapDays = 24.0 }
+            };
+
+            var pieSvg = LECO.Analytics.Application.Helpers.PdfChartGenerator.GeneratePieChartSvg(testData);
+            Assert.Contains("<svg", pieSvg);
+            Assert.Contains("Customers", pieSvg);
+            Assert.Contains("1st Week", pieSvg);
+
+            var barSvg = LECO.Analytics.Application.Helpers.PdfChartGenerator.GenerateRevenueBarChartSvg(testData);
+            Assert.Contains("<svg", barSvg);
+            Assert.Contains("Rs.", barSvg);
+
+            var colSvg = LECO.Analytics.Application.Helpers.PdfChartGenerator.GenerateGapDaysColumnChartSvg(testData);
+            Assert.Contains("<svg", colSvg);
+            Assert.Contains("3.5d", colSvg);
+        }
     }
 }

@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { RefreshCw, ShieldAlert } from 'lucide-react';
+import { RefreshCw, ShieldAlert, FileBarChart, Download, BarChart3, TrendingUp, Users, DollarSign, Clock, PieChart } from 'lucide-react';
 import WeeklySummary from '../components/WeeklySummary';
 import TransactionTable from '../components/TransactionTable';
 import TransactionFilters from '../components/TransactionFilters';
@@ -197,105 +197,138 @@ const Reports = () => {
   const resetFilters = () => setFilters(defaultFilters);
 
   const summaryCards = useMemo(() => ([
-    { title: 'Total Customers', value: summary?.totalCustomers ?? 0, subtitle: 'Unique customer accounts', accent: 'blue' },
-    { title: 'Total Revenue', value: formatCurrency(summary?.totalRevenue), subtitle: 'Filtered revenue total', accent: 'emerald' },
-    { title: 'Average Payment Gap', value: `${Number(summary?.averagePaymentGap || 0).toFixed(1)} days`, subtitle: 'Mean days between bill and payment', accent: 'amber' },
-    { title: 'Late Payment %', value: `${Number(summary?.latePaymentPercentage || 0).toFixed(1)}%`, subtitle: 'Payments categorized as late', accent: 'rose' },
+    { title: 'Total Customers', value: summary?.totalCustomers ?? 0, subtitle: 'Unique customer accounts', accent: 'blue', icon: Users },
+    { title: 'Total Revenue', value: formatCurrency(summary?.totalRevenue), subtitle: 'Filtered revenue total', accent: 'emerald', icon: DollarSign },
+    { title: 'Average Payment Gap', value: `${Number(summary?.averagePaymentGap || 0).toFixed(1)} days`, subtitle: 'Mean days between bill and payment', accent: 'amber', icon: Clock },
+    { title: 'Late Payment %', value: `${Number(summary?.latePaymentPercentage || 0).toFixed(1)}%`, subtitle: 'Payments categorized as late', accent: 'rose', icon: TrendingUp },
   ]), [summary]);
 
   return (
-    <div className="min-h-screen bg-slate-50">
+    <div className="space-y-6">
       <ToastNotification toast={toast} onClose={() => setToast(null)} />
 
-      <div className="border-b border-slate-200 bg-white px-4 py-5 sm:px-6 lg:px-8">
-        <div className="mx-auto flex max-w-7xl flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+      {/* Reports Header with Export Actions */}
+      <div className="rounded-3xl border border-slate-200/80 bg-white/90 backdrop-blur-sm shadow-sm overflow-hidden">
+        <div className="relative">
+          {/* Top accent bar */}
+          <div className="absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-indigo-500 via-blue-500 to-cyan-400" />
+
+          <div className="flex flex-col gap-4 px-5 py-5 sm:px-6 lg:flex-row lg:items-center lg:justify-between">
+            <div>
+              <div className="inline-flex items-center gap-2 rounded-full bg-indigo-50 border border-indigo-100 px-3 py-1 text-[10px] font-bold uppercase tracking-[0.2em] text-indigo-700 mb-2">
+                <FileBarChart size={12} />
+                Management Reporting
+              </div>
+              <h1 className="text-2xl font-bold text-slate-900">Reports & Exports</h1>
+              <p className="mt-1 text-sm text-slate-500">Operational reporting, advanced filtering, specialized billing cycle graphs, and export controls.</p>
+            </div>
+
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+              <ExportButtons
+                onExcel={() => exportReport('summary', 'excel')}
+                onCsv={() => exportReport('summary', 'csv')}
+                onPdf={() => exportReport('summary', 'pdf')}
+              />
+            </div>
+          </div>
+        </div>
+
+        {/* PDF Vector Chart Highlight Banner */}
+        <div className="border-t border-slate-100 bg-gradient-to-r from-blue-50/60 via-white to-cyan-50/60 px-5 py-3 sm:px-6">
+          <div className="flex flex-wrap items-center gap-3 text-xs text-slate-600 font-medium">
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-blue-100 border border-blue-200 px-2.5 py-1 text-blue-700 font-bold">
+              <PieChart size={11} />
+              Vector Charts in PDF
+            </span>
+            <span className="text-slate-400">
+              Exported PDF reports now include high-resolution Pie Charts, Bar Charts, and Column Charts rendered as crisp vector graphics.
+            </span>
+          </div>
+        </div>
+      </div>
+
+      {/* Error Banner */}
+      {error && (
+        <div className="rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800 shadow-sm">
+          <div className="flex items-start gap-3">
+            <ShieldAlert className="mt-0.5 h-4 w-4 flex-shrink-0" />
+            <div className="min-w-0 flex-1">
+              <p className="font-bold">Report data could not be generated</p>
+              <p className="mt-0.5 text-rose-600">{error}</p>
+            </div>
+            <button type="button" onClick={fetchReports} className="rounded-xl bg-white border border-rose-200 px-3 py-1.5 text-xs font-bold text-rose-700 transition hover:bg-rose-100">Retry</button>
+          </div>
+        </div>
+      )}
+
+      {/* Advanced Filters */}
+      <AdvancedFilters value={filters} onChange={handleFilterChange} />
+
+      {/* Summary KPI Cards */}
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        {summaryCards.map((card) => (
+          <ReportCard key={card.title} title={card.title} value={card.value} subtitle={card.subtitle} accent={card.accent} />
+        ))}
+      </div>
+
+      {/* Category Distribution Charts */}
+      {loading ? (
+        <SkeletonLoader rows={2} />
+      ) : (
+        <WeeklySummary
+          data={summary?.categoryDistribution || []}
+          selectedCategory={selectedCategory}
+          onCategorySelect={setSelectedCategory}
+        />
+      )}
+
+      {/* Transaction Report Section */}
+      <section className="rounded-3xl border border-slate-200/80 bg-white/90 backdrop-blur-sm p-5 shadow-sm overflow-hidden">
+        <div className="mb-5 flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
           <div>
-            <p className="text-xs font-semibold uppercase tracking-[0.18em] text-slate-400">Management reporting</p>
-            <h1 className="mt-1 text-2xl font-bold text-slate-900">Reports & Exports</h1>
-            <p className="mt-1 text-sm text-slate-500">Operational reporting, advanced filtering, specialized billing cycle graphs, and export controls.</p>
+            <div className="flex items-center gap-2 mb-1">
+              <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-slate-100 text-slate-600">
+                <BarChart3 size={15} />
+              </span>
+              <h2 className="text-lg font-bold text-slate-900">Transaction Report</h2>
+            </div>
+            <p className="text-sm text-slate-500 ml-9">Sort, page, filter, and export the current transaction dataset.</p>
           </div>
           <ExportButtons
-            onExcel={() => exportReport('summary', 'excel')}
-            onCsv={() => exportReport('summary', 'csv')}
-            onPdf={() => exportReport('summary', 'pdf')}
+            onExcel={() => exportReport('transactions', 'excel')}
+            onCsv={() => exportReport('transactions', 'csv')}
+            onPdf={() => exportReport('transactions', 'pdf')}
           />
         </div>
-      </div>
 
-      <div className="mx-auto max-w-7xl space-y-8 px-4 py-6 sm:px-6 lg:px-8">
-        {error && (
-          <div className="rounded-3xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800 shadow-sm">
-            <div className="flex items-start gap-3">
-              <ShieldAlert className="mt-0.5 h-4 w-4 flex-shrink-0" />
-              <div className="min-w-0 flex-1">
-                <p className="font-semibold">Report data could not be generated</p>
-                <p className="mt-1">{error}</p>
-              </div>
-              <button type="button" onClick={fetchReports} className="rounded-xl bg-white px-3 py-1.5 font-medium text-rose-700 transition hover:bg-rose-100">Retry</button>
-            </div>
-          </div>
-        )}
-
-        <AdvancedFilters value={filters} onChange={handleFilterChange} />
-
-        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-          {summaryCards.map((card) => (
-            <ReportCard key={card.title} title={card.title} value={card.value} subtitle={card.subtitle} accent={card.accent} />
-          ))}
+        <div className="mb-4 flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between pt-4 border-t border-slate-100">
+          <TransactionFilters value={filters.category} onChange={(category) => setFilters((current) => ({ ...current, category }))} />
+          <button type="button" onClick={resetFilters} className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold text-slate-600 transition hover:border-slate-300 hover:text-slate-900 shadow-sm">
+            <RefreshCw size={14} />
+            Reset Filters
+          </button>
         </div>
 
-        {loading ? (
-          <SkeletonLoader rows={2} />
-        ) : (
-          <WeeklySummary
-            data={summary?.categoryDistribution || []}
-            selectedCategory={selectedCategory}
-            onCategorySelect={setSelectedCategory}
+        <TransactionTable
+          transactions={paginatedTransactions}
+          loading={loading}
+          error={error}
+          onRetry={fetchReports}
+          sortConfig={sortConfig}
+          onSort={handleSort}
+        />
+
+        <div className="mt-4">
+          <Pagination
+            currentPage={currentPage}
+            totalPages={totalPages}
+            pageSize={pageSize}
+            totalItems={sortedTransactions.length}
+            onPageChange={setCurrentPage}
+            onPageSizeChange={setPageSize}
           />
-        )}
-
-        <section className="rounded-3xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
-          <div className="mb-4 flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-            <div>
-              <h2 className="text-base font-semibold text-slate-900">Transaction Report</h2>
-              <p className="text-sm text-slate-500">Sort, page, filter, and export the current transaction dataset.</p>
-            </div>
-            <ExportButtons
-              onExcel={() => exportReport('transactions', 'excel')}
-              onCsv={() => exportReport('transactions', 'csv')}
-              onPdf={() => exportReport('transactions', 'pdf')}
-            />
-          </div>
-
-          <div className="mb-4 flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-            <TransactionFilters value={filters.category} onChange={(category) => setFilters((current) => ({ ...current, category }))} />
-            <button type="button" onClick={resetFilters} className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-medium text-slate-600 transition hover:border-slate-300 hover:text-slate-900">
-              <RefreshCw size={16} />
-              Reset Filters
-            </button>
-          </div>
-
-          <TransactionTable
-            transactions={paginatedTransactions}
-            loading={loading}
-            error={error}
-            onRetry={fetchReports}
-            sortConfig={sortConfig}
-            onSort={handleSort}
-          />
-
-          <div className="mt-4">
-            <Pagination
-              currentPage={currentPage}
-              totalPages={totalPages}
-              pageSize={pageSize}
-              totalItems={sortedTransactions.length}
-              onPageChange={setCurrentPage}
-              onPageSizeChange={setPageSize}
-            />
-          </div>
-        </section>
-      </div>
+        </div>
+      </section>
     </div>
   );
 };

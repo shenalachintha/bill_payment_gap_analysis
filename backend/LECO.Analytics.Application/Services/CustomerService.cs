@@ -33,12 +33,12 @@ namespace LECO.Analytics.Application.Services
             // Payments are ordered descending so the most recent payment determines CurrentCategory.
             var bills = await _context.Bills.AsNoTracking()
                 .Where(b => b.AccountNo == cleanAccountNo)
-                .OrderBy(b => b.EnteredDate)   // ASC: window algorithm requires sorted-ascending
+                .OrderBy(b => b.EnteredDate)
                 .ToListAsync();
 
             var payments = await _context.Payments.AsNoTracking()
                 .Where(p => p.AccountNo == cleanAccountNo)
-                .OrderByDescending(p => p.TransactionDateTime)
+                .OrderBy(p => p.TransactionDateTime)
                 .ToListAsync();
 
             if (!bills.Any() && !payments.Any())
@@ -46,40 +46,15 @@ namespace LECO.Analytics.Application.Services
                 return null;
             }
 
-            // Latest bill (last in ASC-sorted list) is used for the CurrentBill summary card
             var latestBill = bills.LastOrDefault();
 
-            // Sorted bill-date list for window lookups
-            var sortedBillDates = bills.Select(b => b.EnteredDate).ToList(); // already ASC
-
             var paymentHistory = new List<TransactionDto>();
-            foreach (var payment in payments)
+            for (int i = 0; i < payments.Count; i++)
             {
-                // Find which billing-cycle window this payment falls into
-                DateTime? windowBillDate = null;
-                var payDay = payment.TransactionDateTime.Date;
+                var payment = payments[i];
+                var billForPayment = (i < bills.Count) ? bills[i] : bills.LastOrDefault();
 
-                for (int i = 0; i < sortedBillDates.Count; i++)
-                {
-                    var billDay = sortedBillDates[i].Date;
-                    if (billDay > payDay) break;
-
-                    bool withinWindow = (i + 1 < sortedBillDates.Count)
-                        ? payDay < sortedBillDates[i + 1].Date
-                        : true; // last bill — open-ended window
-
-                    if (withinWindow)
-                    {
-                        windowBillDate = sortedBillDates[i];
-                        break;
-                    }
-                }
-
-                var billForPayment = windowBillDate.HasValue
-                    ? bills.FirstOrDefault(b => b.EnteredDate.Date == windowBillDate.Value.Date)
-                    : null;
-
-                if (billForPayment == null) continue; // payment predates all bills — skip
+                if (billForPayment == null) continue;
 
                 var billDate = billForPayment.EnteredDate;
                 var gapDays = _categoryService.CalculateGapDays(billDate, payment.TransactionDateTime);
@@ -100,6 +75,8 @@ namespace LECO.Analytics.Application.Services
                     PaymentStatus = payment.Status
                 });
             }
+
+            paymentHistory = paymentHistory.OrderByDescending(p => p.PaymentDate).ToList();
 
             var totalPaidAmount = payments.Sum(p => p.TotalAmount);
             var averageGapDays = paymentHistory.Any() ? Math.Round(paymentHistory.Average(p => p.GapDays), 2) : 0;

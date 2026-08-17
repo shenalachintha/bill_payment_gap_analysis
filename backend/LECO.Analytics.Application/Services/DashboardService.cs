@@ -20,24 +20,70 @@ namespace LECO.Analytics.Application.Services
             _categoryService = categoryService;
         }
 
-        private static DateTime? FindWindowBillDate(DateTime paymentDate, List<DateTime> sortedBillDates)
+        private class FifoMatchedRow
         {
-            var payDay = paymentDate.Date;
+            public string BillId { get; set; } = string.Empty;
+            public string BillingCycleCode { get; set; } = string.Empty;
+            public string ReceiptNo { get; set; } = string.Empty;
+            public string AccountNo { get; set; } = string.Empty;
+            public DateTime BillDate { get; set; }
+            public DateTime PaymentDate { get; set; }
+            public decimal BillAmount { get; set; }
+            public decimal PaymentAmount { get; set; }
+            public string BillStatus { get; set; } = string.Empty;
+            public string PaymentStatus { get; set; } = string.Empty;
+        }
 
-            for (int i = 0; i < sortedBillDates.Count; i++)
+        private async Task<List<FifoMatchedRow>> GetFifoMatchedRowsAsync()
+        {
+            var bills = await _context.Bills.AsNoTracking().ToListAsync();
+            var payments = await _context.Payments.AsNoTracking().ToListAsync();
+
+            var billsByAccount = bills
+                .GroupBy(b => b.AccountNo)
+                .ToDictionary(
+                    g => g.Key,
+                    g => g.OrderBy(b => b.EnteredDate).ToList()
+                );
+
+            var paymentsByAccount = payments
+                .GroupBy(p => p.AccountNo)
+                .ToDictionary(
+                    g => g.Key,
+                    g => g.OrderBy(p => p.TransactionDateTime).ToList()
+                );
+
+            var matchedRows = new List<FifoMatchedRow>();
+
+            foreach (var (accountNo, accountPayments) in paymentsByAccount)
             {
-                var billDay = sortedBillDates[i].Date;
-                if (billDay > payDay) break;
+                if (!billsByAccount.TryGetValue(accountNo, out var accountBills) || !accountBills.Any())
+                {
+                    continue;
+                }
 
-                bool withinWindow = (i + 1 < sortedBillDates.Count)
-                    ? payDay < sortedBillDates[i + 1].Date
-                    : true;
+                for (int i = 0; i < accountPayments.Count; i++)
+                {
+                    var p = accountPayments[i];
+                    var b = (i < accountBills.Count) ? accountBills[i] : accountBills.Last();
 
-                if (withinWindow)
-                    return sortedBillDates[i];
+                    matchedRows.Add(new FifoMatchedRow
+                    {
+                        BillId = b.BillId,
+                        BillingCycleCode = b.BillingCycleCode,
+                        ReceiptNo = p.ReceiptNo,
+                        AccountNo = p.AccountNo,
+                        BillDate = b.EnteredDate,
+                        PaymentDate = p.TransactionDateTime,
+                        BillAmount = b.RoBillValue > 0 ? b.RoBillValue : b.MachineBillValue,
+                        PaymentAmount = p.TotalAmount,
+                        BillStatus = b.BillStatus,
+                        PaymentStatus = p.Status
+                    });
+                }
             }
 
-            return null;
+            return matchedRows;
         }
 
         public async Task<IEnumerable<string>> GetBillingCyclesAsync()
@@ -55,43 +101,8 @@ namespace LECO.Analytics.Application.Services
 
         public async Task<DashboardMetricDto> GetDashboardMetricsAsync(string? billingCycle = null)
         {
-            // Join payments with ALL bills per account to establish accurate billing-cycle windows
-            var query = from p in _context.Payments.AsNoTracking()
-                        join b in _context.Bills.AsNoTracking() on p.AccountNo equals b.AccountNo
-                        select new
-                        {
-                            b.BillId,
-                            b.BillingCycleCode,
-                            p.AccountNo,
-                            p.ReceiptNo,
-                            p.TotalAmount,
-                            BillDate = b.EnteredDate,
-                            PaymentDate = p.TransactionDateTime
-                        };
+            var matched = await GetFifoMatchedRowsAsync();
 
-            var allRows = await query.ToListAsync();
-
-            var billsByAccount = allRows
-                .GroupBy(x => x.AccountNo)
-                .ToDictionary(
-                    g => g.Key,
-                    g => g.Select(x => x.BillDate).Distinct().OrderBy(d => d).ToList()
-                );
-
-            var matched = allRows
-                .GroupBy(x => x.ReceiptNo)
-                .Select(g =>
-                {
-                    var first = g.First();
-                    var windowDate = FindWindowBillDate(first.PaymentDate, billsByAccount[first.AccountNo]);
-                    if (windowDate == null) return null;
-                    return g.FirstOrDefault(x => x.BillDate.Date == windowDate.Value.Date);
-                })
-                .Where(x => x != null)
-                .Select(x => x!)
-                .ToList();
-
-            // Filter matched payments by BillingCycleCode AFTER window assignment
             if (!string.IsNullOrWhiteSpace(billingCycle))
             {
                 matched = matched.Where(x => string.Equals(x.BillingCycleCode, billingCycle.Trim(), StringComparison.OrdinalIgnoreCase)).ToList();
@@ -102,7 +113,7 @@ namespace LECO.Analytics.Application.Services
                 : await _context.Bills.AsNoTracking().Where(b => b.BillingCycleCode == billingCycle.Trim()).CountAsync();
 
             var totalPaymentsCount = matched.Count;
-            var totalRevenue = matched.Sum(x => x.TotalAmount);
+            var totalRevenue = matched.Sum(x => x.PaymentAmount);
 
             if (!matched.Any())
             {
@@ -136,39 +147,7 @@ namespace LECO.Analytics.Application.Services
 
         public async Task<IEnumerable<WeeklySummaryDto>> GetWeeklySummaryAsync(string? billingCycle = null)
         {
-            var allRows = await (
-                from p in _context.Payments.AsNoTracking()
-                join b in _context.Bills.AsNoTracking() on p.AccountNo equals b.AccountNo
-                select new
-                {
-                    b.BillingCycleCode,
-                    p.AccountNo,
-                    p.ReceiptNo,
-                    BillDate = b.EnteredDate,
-                    PaymentDate = p.TransactionDateTime,
-                    PaymentAmount = p.TotalAmount
-                }
-            ).ToListAsync();
-
-            var billsByAccount = allRows
-                .GroupBy(x => x.AccountNo)
-                .ToDictionary(
-                    g => g.Key,
-                    g => g.Select(x => x.BillDate).Distinct().OrderBy(d => d).ToList()
-                );
-
-            var matched = allRows
-                .GroupBy(x => x.ReceiptNo)
-                .Select(g =>
-                {
-                    var first = g.First();
-                    var windowDate = FindWindowBillDate(first.PaymentDate, billsByAccount[first.AccountNo]);
-                    if (windowDate == null) return null;
-                    return g.FirstOrDefault(x => x.BillDate.Date == windowDate.Value.Date);
-                })
-                .Where(x => x != null)
-                .Select(x => x!)
-                .ToList();
+            var matched = await GetFifoMatchedRowsAsync();
 
             if (!string.IsNullOrWhiteSpace(billingCycle))
             {
@@ -224,44 +203,7 @@ namespace LECO.Analytics.Application.Services
 
         public async Task<IEnumerable<TransactionDto>> GetTransactionsAsync(string? category = null, string? billingCycle = null)
         {
-            var allRows = await (
-                from p in _context.Payments.AsNoTracking()
-                join b in _context.Bills.AsNoTracking() on p.AccountNo equals b.AccountNo
-                select new
-                {
-                    b.BillId,
-                    b.BillingCycleCode,
-                    p.ReceiptNo,
-                    p.AccountNo,
-                    BillDate = b.EnteredDate,
-                    PaymentDate = p.TransactionDateTime,
-                    BillAmount = b.RoBillValue > 0 ? b.RoBillValue : b.MachineBillValue,
-                    PaymentAmount = p.TotalAmount,
-                    BillStatus = b.BillStatus,
-                    PaymentStatus = p.Status
-                }
-            ).ToListAsync();
-
-            var billsByAccount = allRows
-                .GroupBy(x => x.AccountNo)
-                .ToDictionary(
-                    g => g.Key,
-                    g => g.Select(x => x.BillDate).Distinct().OrderBy(d => d).ToList()
-                );
-
-            var matched = allRows
-                .GroupBy(x => x.ReceiptNo)
-                .Select(g =>
-                {
-                    var first = g.First();
-                    var windowDate = FindWindowBillDate(first.PaymentDate, billsByAccount[first.AccountNo]);
-                    if (windowDate == null) return null;
-                    return g.FirstOrDefault(x => x.BillDate.Date == windowDate.Value.Date);
-                })
-                .Where(x => x != null)
-                .Select(x => x!)
-                .OrderByDescending(x => x.PaymentDate)
-                .ToList();
+            var matched = await GetFifoMatchedRowsAsync();
 
             if (!string.IsNullOrWhiteSpace(billingCycle))
             {
@@ -287,7 +229,9 @@ namespace LECO.Analytics.Application.Services
                     BillStatus = t.BillStatus,
                     PaymentStatus = t.PaymentStatus
                 };
-            }).ToList();
+            })
+            .OrderByDescending(x => x.PaymentDate)
+            .ToList();
 
             if (!string.IsNullOrWhiteSpace(category))
             {
@@ -306,3 +250,4 @@ namespace LECO.Analytics.Application.Services
         }
     }
 }
+

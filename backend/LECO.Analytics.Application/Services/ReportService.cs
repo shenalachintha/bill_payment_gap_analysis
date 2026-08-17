@@ -70,85 +70,63 @@ namespace LECO.Analytics.Application.Services
 
         private async Task<List<ReportTransactionDto>> GetTransactionRowsAsync(DateTime? startDate, DateTime? endDate, string? category, string? paymentStatus, decimal? minAmount, decimal? maxAmount, string? billingCycle)
         {
-            var allRows = await (
-                from p in _context.Payments.AsNoTracking()
-                join b in _context.Bills.AsNoTracking() on p.AccountNo equals b.AccountNo
-                select new
-                {
-                    b.BillId,
-                    b.BillingCycleCode,
-                    p.ReceiptNo,
-                    p.AccountNo,
-                    BillDate = b.EnteredDate,
-                    PaymentDate = p.TransactionDateTime,
-                    BillAmount = b.RoBillValue > 0 ? b.RoBillValue : b.MachineBillValue,
-                    PaymentAmount = p.TotalAmount,
-                    BillStatus = b.BillStatus,
-                    PaymentStatus = p.Status
-                }
-            ).ToListAsync();
+            var bills = await _context.Bills.AsNoTracking().ToListAsync();
+            var payments = await _context.Payments.AsNoTracking().ToListAsync();
 
-            var billsByAccount = allRows
-                .GroupBy(x => x.AccountNo)
+            var billsByAccount = bills
+                .GroupBy(b => b.AccountNo)
                 .ToDictionary(
                     g => g.Key,
-                    g => g.Select(x => x.BillDate).Distinct().OrderBy(d => d).ToList()
+                    g => g.OrderBy(b => b.EnteredDate).ToList()
                 );
 
-            var deduplicatedRows = allRows
-                .GroupBy(x => x.ReceiptNo)
-                .Select(receiptGroup =>
-                {
-                    var first = receiptGroup.First();
-                    var accountBills = billsByAccount[first.AccountNo];
-                    var payDate = first.PaymentDate.Date;
+            var paymentsByAccount = payments
+                .GroupBy(p => p.AccountNo)
+                .ToDictionary(
+                    g => g.Key,
+                    g => g.OrderBy(p => p.TransactionDateTime).ToList()
+                );
 
-                    for (int i = 0; i < accountBills.Count; i++)
-                    {
-                        var billDate = accountBills[i].Date;
-                        if (billDate > payDate) break;
+            var matchedRows = new List<ReportTransactionDto>();
 
-                        bool withinWindow = (i + 1 < accountBills.Count)
-                            ? payDate < accountBills[i + 1].Date
-                            : true;
-
-                        if (withinWindow)
-                        {
-                            return receiptGroup.FirstOrDefault(x => x.BillDate.Date == billDate);
-                        }
-                    }
-                    return null;
-                })
-                .Where(x => x != null)
-                .Select(x => x!)
-                .ToList();
-
-            // Apply billingCycle filter AFTER window matching
-            if (!string.IsNullOrWhiteSpace(billingCycle))
+            foreach (var (accountNo, accountPayments) in paymentsByAccount)
             {
-                deduplicatedRows = deduplicatedRows.Where(x => string.Equals(x.BillingCycleCode, billingCycle.Trim(), StringComparison.OrdinalIgnoreCase)).ToList();
+                if (!billsByAccount.TryGetValue(accountNo, out var accountBills) || !accountBills.Any())
+                {
+                    continue;
+                }
+
+                for (int i = 0; i < accountPayments.Count; i++)
+                {
+                    var p = accountPayments[i];
+                    var b = (i < accountBills.Count) ? accountBills[i] : accountBills.Last();
+
+                    if (!string.IsNullOrWhiteSpace(billingCycle) && !string.Equals(b.BillingCycleCode, billingCycle.Trim(), StringComparison.OrdinalIgnoreCase))
+                    {
+                        continue;
+                    }
+
+                    var gapDays = _categoryService.CalculateGapDays(b.EnteredDate, p.TransactionDateTime);
+                    var categoryName = _categoryService.GetCategoryDisplayName(gapDays);
+
+                    matchedRows.Add(new ReportTransactionDto
+                    {
+                        BillId = b.BillId,
+                        ReceiptNo = p.ReceiptNo,
+                        AccountNo = p.AccountNo,
+                        BillDate = b.EnteredDate,
+                        PaymentDate = p.TransactionDateTime,
+                        GapDays = gapDays,
+                        Category = categoryName,
+                        BillAmount = b.RoBillValue > 0 ? b.RoBillValue : b.MachineBillValue,
+                        PaymentAmount = p.TotalAmount,
+                        BillStatus = b.BillStatus,
+                        PaymentStatus = p.Status
+                    });
+                }
             }
 
-            var mapped = deduplicatedRows.Select(row =>
-            {
-                var gapDays = _categoryService.CalculateGapDays(row.BillDate, row.PaymentDate);
-                var categoryName = _categoryService.GetCategoryDisplayName(gapDays);
-
-                return new ReportTransactionDto
-                {
-                    BillId = row.BillId,
-                    ReceiptNo = row.ReceiptNo,
-                    AccountNo = row.AccountNo,
-                    BillDate = row.BillDate,
-                    PaymentDate = row.PaymentDate,
-                    GapDays = gapDays,
-                    Category = categoryName,
-                    BillAmount = row.BillAmount,
-                    PaymentAmount = row.PaymentAmount,
-                    BillStatus = row.BillStatus,
-                    PaymentStatus = row.PaymentStatus
-                };
-            });
+            IEnumerable<ReportTransactionDto> mapped = matchedRows;
 
             if (startDate.HasValue)
             {
